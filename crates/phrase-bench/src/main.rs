@@ -24,9 +24,12 @@
 //!   rekordbox's Chorus, Build as Up, Breakdown as Down or Bridge).
 //!
 //! Interior cuts (all but the first phrase) are also reported on the 4-bar
-//! and 8-bar lines, counted on the printed 1-based bars. `--both-grids`
-//! analyses each track on the standard analysis grid and on the Beat This!
-//! grid and reports how many cuts agree within one bar of the standard grid.
+//! and 8-bar lines, counted on the printed 1-based bars. Bars count from the
+//! track's first whole bar, the bar the waveform and the phrase counter call
+//! bar 1; a grid whose first beat sits before or after the track does not
+//! shift them. `--both-grids` analyses each track on the standard analysis
+//! grid and on the Beat This! grid and reports how many cuts agree within one
+//! bar of the standard grid.
 //!
 //! `--sweep` also tries openDJ's fit over a grid of its settings.
 //! Beat This! refines each grid, as in the app, when its models are in
@@ -477,7 +480,7 @@ fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
                         .map(|(x, f)| {
                             (
                                 if x <= -1.0 {
-                                    (track.beat_at(-1.0 - x) / 4.0).max(0.0)
+                                    track.beat_at(-1.0 - x) / 4.0
                                 } else {
                                     x
                                 },
@@ -501,14 +504,34 @@ fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
     out
 }
 
-fn to_bars(t: &Track, p: &[Phrase]) -> Bars {
+/// The grid's bar (0-based) of the detector's bar 0: the first whole bar at
+/// or after the track's start, which the app and the detector call bar 1.
+fn first_bar(t: &Track, f: &phrases::BarFeatures) -> f64 {
+    (t.beat_at(f.starts[0]) / 4.0).round()
+}
+
+/// Phrases in the track's bars, 0-based from its first whole bar (the
+/// detector's bar 0). The first phrase starts at 0 s, in the pickup before
+/// that bar when the track opens off it, and is bar 1 too.
+fn to_bars(t: &Track, first: f64, p: &[Phrase]) -> Bars {
     p.iter()
-        .map(|p| (t.beat_at(p.start) / 4.0, ours_family(p.kind)))
+        .map(|p| {
+            let bar = (t.beat_at(p.start) / 4.0 - first).max(0.0);
+            (bar, ours_family(p.kind))
+        })
+        .collect()
+}
+
+/// `bars`, counted from the grid's bar 1, in the track's bars (see
+/// [`to_bars`]); a phrase in the pickup is clamped to bar 1.
+fn to_track_bars(bars: &Bars, first: f64) -> Bars {
+    bars.iter()
+        .map(|&(bar, fam)| ((bar - first).max(0.0), fam))
         .collect()
 }
 
 impl Score {
-    fn add(&mut self, t: &Track, truth: &Bars, ours: &Bars) {
+    fn add(&mut self, t: &Track, first: f64, truth: &Bars, ours: &Bars) {
         let (tc, oc) = (cuts(truth), cuts(ours));
         self.truth += tc.len();
         self.found += oc.len();
@@ -522,7 +545,7 @@ impl Score {
         self.sec_truth += ts.len();
         self.sec_found += os.len();
         self.sec_hit1 += hits(&ts, &os, 1.0);
-        let end = t.beat_at(t.duration) / 4.0;
+        let end = t.beat_at(t.duration) / 4.0 - first;
         self.agree_bars += agreement(truth, ours, end);
         self.bars += end.floor();
         let (ti, to) = edges(truth);
@@ -609,6 +632,10 @@ fn main() {
             continue;
         };
         counted += 1;
+        // The grid's bar 1 can sit before or after the track's first bar;
+        // move the reference and the cuts to the bars the detector indexes.
+        let first = first_bar(&c.track, f);
+        let truth = c.truth.as_ref().map(|b| to_track_bars(b, first));
         if o.tracks || c.truth.is_none() || o.both_grids {
             println!(
                 "\n{}  ({:.2} BPM, first beat {:.3} s, {} bars)",
@@ -628,12 +655,12 @@ fn main() {
                     .map(|(b, v)| (b + 1, (v * 100.0).round() / 100.0))
                     .collect::<Vec<_>>()
             );
-            if let Some(t) = &c.truth {
+            if let Some(t) = &truth {
                 println!("  {:<18} {}", "reference", show(t));
             }
         }
         for (i, ((name, m), score)) in methods.iter().zip(scores.iter_mut()).enumerate() {
-            let ours = to_bars(&c.track, &m(f));
+            let ours = to_bars(&c.track, first, &m(f));
             let counts = grid_counts(&ours);
             grid_totals[i].0 += counts.0;
             grid_totals[i].1 += counts.1;
@@ -646,10 +673,10 @@ fn main() {
                     grid_share_text(counts)
                 );
             }
-            if let Some(truth) = &c.truth {
+            if let Some(truth) = &truth {
                 if o.csv {
                     let mut one = Score::default();
-                    one.add(&c.track, truth, &ours);
+                    one.add(&c.track, first, truth, &ours);
                     let fmt = |v: &[f64]| v.first().map_or(String::new(), |v| format!("{v:.1}"));
                     println!(
                         "\"{}\",{},{},{},{},{},{},{:.2},{},{},{:.2},{:.2}",
@@ -667,7 +694,7 @@ fn main() {
                         one.on8 as f64 / one.found.max(1) as f64
                     );
                 }
-                score.add(&c.track, truth, &ours);
+                score.add(&c.track, first, truth, &ours);
             }
         }
         if let Some((dsp, beat)) = &c.grids {
@@ -731,10 +758,12 @@ fn main() {
                         let mut s = Score::default();
                         for (c, f) in cases.iter().zip(&feats) {
                             if let (Some(f), Some(truth)) = (f, &c.truth) {
+                                let first = first_bar(&c.track, f);
                                 s.add(
                                     &c.track,
-                                    truth,
-                                    &to_bars(&c.track, &phrases::detect_bars(f, &p)),
+                                    first,
+                                    &to_track_bars(truth, first),
+                                    &to_bars(&c.track, first, &phrases::detect_bars(f, &p)),
                                 );
                             }
                         }
@@ -768,6 +797,7 @@ fn show(b: &Bars) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use opendj_engine::track::Waveform;
 
     #[test]
     fn cuts_match_one_to_one_within_the_tolerance() {
@@ -814,6 +844,72 @@ mod tests {
         assert_eq!(agree_within_one_bar(&grid, &base, &other), (1, 3, 3));
         // One cut can't answer two.
         assert_eq!(agree_within_one_bar(&grid, &[8.0], &[8.0, 8.5]), (1, 1, 2));
+    }
+
+    #[test]
+    fn printed_bars_are_the_detectors_bars() {
+        // The grid's first beat on the track, two bars before it, a bar
+        // after it, and mid-bar: every case prints a cut at the detector's
+        // bar 0 as bar 1, and the reference on the same bars agrees.
+        for (bpm, first_beat) in [(120.0, 0.0), (120.0, -4.0), (120.0, 2.0), (120.0, -0.5)] {
+            let bar = 240.0 / bpm;
+            let mut t = Track {
+                id: 0,
+                artist: String::new(),
+                title: String::new(),
+                album: String::new(),
+                genre: String::new(),
+                rating: 0,
+                bpm,
+                key: String::new(),
+                duration: 40.0 * bar,
+                first_beat,
+                grid: Default::default(),
+                source: Source::File(PathBuf::new()),
+                waveform: Arc::new(Waveform {
+                    bins_per_second: 10.0,
+                    levels: vec![vec![[0u8; 8]; (40.0 * bar * 10.0) as usize]],
+                    ..Waveform::default()
+                }),
+                audio: None,
+                cover: None,
+                info: Default::default(),
+            };
+            t.set_grid(BeatGrid::constant(bpm, first_beat));
+            let f = phrases::bar_features(&t).expect("bars");
+            let first = first_bar(&t, &f);
+            let phrase = |bar: usize, kind| Phrase {
+                start: f.starts[bar],
+                kind,
+                energy: 0,
+            };
+            let phrases = vec![
+                Phrase {
+                    start: 0.0,
+                    kind: PhraseKind::Intro,
+                    energy: 0,
+                },
+                phrase(4, PhraseKind::Chorus),
+                phrase(8, PhraseKind::Outro),
+            ];
+            let printed =
+                |b: &Bars| -> Vec<i64> { b.iter().map(|p| (p.0 + 1.0).round() as i64).collect() };
+            assert_eq!(
+                printed(&to_bars(&t, first, &phrases)),
+                [1, 5, 9],
+                "first beat {first_beat}"
+            );
+            let reference: Bars = vec![
+                (first, Family::Intro),
+                (first + 4.0, Family::Chorus),
+                (first + 8.0, Family::Outro),
+            ];
+            assert_eq!(
+                printed(&to_track_bars(&reference, first)),
+                [1, 5, 9],
+                "reference on first beat {first_beat}"
+            );
+        }
     }
 
     #[test]
