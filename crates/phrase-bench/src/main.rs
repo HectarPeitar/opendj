@@ -35,6 +35,11 @@
 //! Beat This! refines each grid, as in the app, when its models are in
 //! `OPENDJ_MODELS`; `--dsp-grid` keeps the standard analysis's grid, and
 //! `--own-grid` ignores the grid a reference file gives.
+//!
+//! For a visual check, the `render_waveforms` example draws each track's
+//! waveforms with its phrases, as the app does, and writes an HTML gallery:
+//!
+//!     cargo run --profile fast -p phrase-bench --example render_waveforms -- OUT_DIR DIR
 
 mod methods;
 
