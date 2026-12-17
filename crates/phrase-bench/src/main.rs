@@ -2,8 +2,8 @@
 //! (see `methods.rs`), against reference phrases.
 //!
 //!     cargo run --release -p phrase-bench -- LIBRARY [--limit N] [--csv] [--tracks] [--both-grids]
-//!     cargo run --release -p phrase-bench -- --dir DIR [--tracks] [--both-grids] [--sweep]
-//!     cargo run --release -p phrase-bench -- --raveform RAVEFORM --dir AUDIO_DIR [--limit N] [--tracks] [--both-grids]
+//!     cargo run --release -p phrase-bench -- --dir DIR [--tracks] [--both-grids] [--phase N] [--sweep]
+//!     cargo run --release -p phrase-bench -- --raveform RAVEFORM --dir AUDIO_DIR [--limit N] [--tracks] [--both-grids] [--phase N]
 //!
 //! LIBRARY is openDJ's `library.sqlite` (on macOS in
 //! `~/Library/Application Support/openDJ`): every track there with phrases
@@ -25,14 +25,20 @@
 //!   rekordbox's Chorus, Build as Up, Breakdown as Down or Bridge).
 //!
 //! Interior cuts (all but the first phrase) are also reported on the 4-bar
-//! and 8-bar lines, counted on the printed 1-based bars. Bars count from the
-//! track's first whole bar, the bar the waveform and the phrase counter call
-//! bar 1; a grid whose first beat sits before or after the track does not
-//! shift them. `--both-grids` analyses each track on the standard analysis
-//! grid and on the Beat This! grid and reports how many cuts agree within one
-//! bar of the standard grid.
+//! and 8-bar phrase-period lines, counted on the printed 1-based bars. Bars
+//! use the grid's inferred beats per bar (reported in the track summary)
+//! and count from the track's first whole bar, the bar the waveform and the
+//! phrase counter call bar 1; a grid whose first beat sits before or after
+//! the track does not shift them. `--both-grids` analyses each track on the
+//! standard analysis grid and on the Beat This! grid and reports how many
+//! cuts agree within one bar of the standard grid.
 //!
-//! `--sweep` also tries openDJ's fit over a grid of its settings.
+//! `--phase N` pins the detector's phrase phase (a cut's bar index within
+//! the measured phrase period) instead of estimating it from the music.
+//! The track summary prints the measured phrase period, its confidence and
+//! top candidate periods, or `none (8/16 fallback)` when none stands out.
+//! `--sweep` also tries openDJ's fit over a grid of its settings, including
+//! each phase up to 32 bars when none is pinned.
 //! Beat This! refines each grid, as in the app, when its models are in
 //! `OPENDJ_MODELS`; `--dsp-grid` keeps the standard analysis's grid, and
 //! `--own-grid` ignores the grid a reference file gives.
@@ -73,6 +79,7 @@ struct Options {
     csv: bool,
     tracks: bool,
     both_grids: bool,
+    phase: Option<usize>,
     sweep: bool,
 }
 
@@ -85,6 +92,7 @@ fn options() -> Result<Options, String> {
         csv: false,
         tracks: false,
         both_grids: false,
+        phase: None,
         sweep: false,
     };
     let mut args = std::env::args().skip(1);
@@ -99,6 +107,13 @@ fn options() -> Result<Options, String> {
             "--csv" => o.csv = true,
             "--tracks" => o.tracks = true,
             "--both-grids" => o.both_grids = true,
+            "--phase" => {
+                let p: usize = args
+                    .next()
+                    .and_then(|n| n.parse().ok())
+                    .ok_or("--phase needs a whole number")?;
+                o.phase = Some(p);
+            }
             "--dsp-grid" => DSP_GRID.store(true, std::sync::atomic::Ordering::Relaxed),
             "--own-grid" => OWN_GRID.store(true, std::sync::atomic::Ordering::Relaxed),
             "--sweep" => o.sweep = true,
@@ -273,22 +288,28 @@ fn agree_within_one_bar(grid: &BeatGrid, a: &[f64], b: &[f64]) -> (usize, usize,
 }
 
 /// The detector's interior cuts for a track, in seconds.
-fn cut_seconds(f: &phrases::BarFeatures) -> Vec<f64> {
-    phrases::detect_bars(f, &Params::default())
-        .iter()
-        .skip(1)
-        .map(|p| p.start)
-        .collect()
+fn cut_seconds(f: &phrases::BarFeatures, phase: Option<usize>) -> Vec<f64> {
+    phrases::detect_bars(
+        f,
+        &Params {
+            phase,
+            ..Params::default()
+        },
+    )
+    .iter()
+    .skip(1)
+    .map(|p| p.start)
+    .collect()
 }
 
 /// Two-grid comparison for a track pair (standard, Beat This!).
-fn compare_grids(dsp: &Track, beat: &Track) -> Option<(usize, usize, usize)> {
+fn compare_grids(dsp: &Track, beat: &Track, phase: Option<usize>) -> Option<(usize, usize, usize)> {
     let (fa, fb) = (phrases::bar_features(dsp)?, phrases::bar_features(beat)?);
     let grid = dsp.beat_grid();
     Some(agree_within_one_bar(
         &grid,
-        &cut_seconds(&fa),
-        &cut_seconds(&fb),
+        &cut_seconds(&fa, phase),
+        &cut_seconds(&fb, phase),
     ))
 }
 
@@ -879,10 +900,10 @@ fn main() {
                 eprintln!("{e}");
             }
             eprintln!(
-                "usage: phrase-bench LIBRARY.sqlite [--limit N] [--csv] [--tracks] [--both-grids]"
+                "usage: phrase-bench LIBRARY.sqlite [--limit N] [--csv] [--tracks] [--both-grids] [--phase N]"
             );
             eprintln!(
-                "       phrase-bench --dir DIR [--limit N] [--tracks] [--both-grids] [--sweep]"
+                "       phrase-bench --dir DIR [--limit N] [--tracks] [--both-grids] [--phase N] [--sweep]"
             );
             eprintln!(
                 "       phrase-bench --raveform RAVEFORM --dir DIR [--limit N] [--tracks] [--both-grids]"
@@ -895,7 +916,7 @@ fn main() {
         (None, Some(d)) => from_dir(d, o.limit, o.both_grids),
         _ => from_library(&o),
     };
-    let methods = methods::all();
+    let methods = methods::all(o.phase);
     let feats: Vec<_> = cases
         .iter()
         .map(|c| phrases::bar_features(&c.track))
@@ -919,9 +940,10 @@ fn main() {
         let truth = c.truth.as_ref().map(|b| to_track_bars(b, first));
         if o.tracks || c.truth.is_none() || o.both_grids {
             println!(
-                "\n{}  ({:.2} BPM, first beat {:.3} s, {} bars)",
+                "\n{}  ({:.2} BPM, {:.0} beats/bar, first beat {:.3} s, {} bars)",
                 c.name,
                 c.track.bpm,
+                c.track.beats_per_bar(),
                 c.track.first_beat,
                 f.levels.len()
             );
@@ -935,6 +957,10 @@ fn main() {
                     .take(5)
                     .map(|(b, v)| (b + 1, (v * 100.0).round() / 100.0))
                     .collect::<Vec<_>>()
+            );
+            println!(
+                "  phrase period: {}",
+                period_line(&phrases::period_estimate(f))
             );
             if let Some(t) = &truth {
                 println!("  {:<18} {}", "reference", show(t));
@@ -979,7 +1005,7 @@ fn main() {
             }
         }
         if let Some((dsp, beat)) = &c.grids {
-            if let Some((matched, base, other)) = compare_grids(dsp, beat) {
+            if let Some((matched, base, other)) = compare_grids(dsp, beat, o.phase) {
                 cross.0 += matched;
                 cross.1 += base;
                 cross.2 += other;
@@ -1022,40 +1048,48 @@ fn main() {
         eprintln!("{}", s.row(name));
     }
     if o.sweep {
-        eprintln!("\nsweep of openDJ's fit (per_section, novelty_weight, not_eight, snap)");
+        eprintln!("\nsweep of openDJ's fit (per_section, novelty_weight, not_eight, snap, phase)");
         eprintln!("{HEADER}");
         let mut rows: Vec<(f64, String)> = Vec::new();
+        let phases: Vec<Option<usize>> = match o.phase {
+            Some(p) => vec![Some(p)],
+            None => std::iter::once(None).chain((0..32).map(Some)).collect(),
+        };
         for per in [0.6f32, 0.9, 1.2, 1.6, 2.2, 3.0] {
             for nw in [0.0f32, 2.0, 4.0, 8.0] {
                 for ne in [0.2f32, 0.4, 0.8] {
                     for snap in [true, false] {
-                        let p = Params {
-                            per_section: per,
-                            novelty_weight: nw,
-                            not_eight: ne,
-                            snap,
-                            ..Params::default()
-                        };
-                        let mut s = Score::default();
-                        for (c, f) in cases.iter().zip(&feats) {
-                            if let (Some(f), Some(truth)) = (f, &c.truth) {
-                                let first = first_bar(&c.track, f);
-                                s.add(
-                                    &c.track,
-                                    first,
-                                    &to_track_bars(truth, first),
-                                    &to_bars(&c.track, first, &phrases::detect_bars(f, &p)),
-                                );
+                        for &phase in &phases {
+                            let p = Params {
+                                per_section: per,
+                                novelty_weight: nw,
+                                not_eight: ne,
+                                snap,
+                                phase,
+                                ..Params::default()
+                            };
+                            let mut s = Score::default();
+                            for (c, f) in cases.iter().zip(&feats) {
+                                if let (Some(f), Some(truth)) = (f, &c.truth) {
+                                    let first = first_bar(&c.track, f);
+                                    s.add(
+                                        &c.track,
+                                        first,
+                                        &to_track_bars(truth, first),
+                                        &to_bars(&c.track, first, &phrases::detect_bars(f, &p)),
+                                    );
+                                }
                             }
+                            let key = s.f(s.hit1);
+                            rows.push((
+                                key,
+                                s.row(&format!(
+                                    "{per}/{nw}/{ne}/{}/{}",
+                                    if snap { "snap" } else { "-" },
+                                    phase.map_or_else(|| "est".to_string(), |p| format!("p{p}"))
+                                )),
+                            ));
                         }
-                        let key = s.f(s.hit1);
-                        rows.push((
-                            key,
-                            s.row(&format!(
-                                "{per}/{nw}/{ne}/{}",
-                                if snap { "snap" } else { "-" }
-                            )),
-                        ));
                     }
                 }
             }
@@ -1065,6 +1099,30 @@ fn main() {
             eprintln!("{r}");
         }
     }
+}
+
+/// The measured phrase period line: chosen period or explicit fallback,
+/// confidence, and top candidate periods, with no track names or IDs.
+fn period_line(e: &phrases::PeriodEstimate) -> String {
+    let chosen = e.period.map_or_else(
+        || "none (8/16 fallback)".to_string(),
+        |p| format!("{p} bars"),
+    );
+    let candidates: Vec<String> = e
+        .candidates
+        .iter()
+        .take(4)
+        .map(|c| format!("{} ({:.2})", c.period, c.score))
+        .collect();
+    format!(
+        "{chosen}; confidence {:.2}; candidates: {}",
+        e.confidence,
+        if candidates.is_empty() {
+            "none".to_string()
+        } else {
+            candidates.join(", ")
+        }
+    )
 }
 
 /// Phrases as "1 Intro, 17 Up, …" (bars from 1).
@@ -1089,6 +1147,33 @@ mod tests {
         assert_eq!(hits(&truth, &[20.0], 4.0), 1);
         let (p, r, f) = f1(2, 3, 4);
         assert!((p - 0.5).abs() < 1e-9 && (r - 2.0 / 3.0).abs() < 1e-9 && f > 0.5);
+    }
+
+    #[test]
+    fn period_line_shows_fallback_or_chosen_candidates() {
+        let chosen = phrases::PeriodEstimate {
+            period: Some(12),
+            confidence: 0.93,
+            candidates: vec![
+                phrases::PeriodCandidate {
+                    period: 12,
+                    score: 0.93,
+                },
+                phrases::PeriodCandidate {
+                    period: 4,
+                    score: 0.11,
+                },
+            ],
+        };
+        assert_eq!(
+            period_line(&chosen),
+            "12 bars; confidence 0.93; candidates: 12 (0.93), 4 (0.11)"
+        );
+        let none = phrases::PeriodEstimate::none();
+        assert_eq!(
+            period_line(&none),
+            "none (8/16 fallback); confidence 0.00; candidates: none"
+        );
     }
 
     #[test]
