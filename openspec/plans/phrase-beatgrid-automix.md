@@ -48,8 +48,8 @@ the countdown as unbuilt. Both are now verified and ticked.
      #1750–#1751; it closed the phrasing check tracked in #1725 (5/4 internal
      beats and 7/8 downbeats confirmed; phrase cuts follow the sections).
      Results are in the Done section.
-   - **#1719** local-only Raveform benchmark for phrase cuts, with no data or
-     audio committed.
+   - **#1719** (done) local-only Raveform benchmark for phrase cuts, with no
+     data or audio committed; results are in the Done section.
    - **#1175 / #1176** `beat-bench` for beat-grid before/after numbers, if
      grid work continues. It is an existing old open PR, not a new crate.
    Do not retune phrase weights without these baselines. A visual check is
@@ -73,8 +73,8 @@ the countdown as unbuilt. Both are now verified and ticked.
 - [x] **#1752** — measure phrasing on real material once #1751 lands:
       spot-check the nine neutral recordings; no audio, annotations, titles or
       IDs committed. Results are in the Done section.
-- [ ] **#1719** — run the local-only Raveform benchmark; no audio,
-      annotations, titles or IDs committed.
+- [x] **#1719** — run the local-only Raveform benchmark; no audio,
+      annotations, titles or IDs committed. Results are in the Done section.
 - [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
       beat-bench PR, or record why it is not needed before the next grid change.
 - [ ] **#1757** — edit phrase sections from the overview and set hot cues from
@@ -86,6 +86,42 @@ the countdown as unbuilt. Both are now verified and ticked.
       only after the measurement loop above.
 
 ## Done
+
+- **Raveform phrase-cut benchmark (#1719, Part of #1691).** Added
+  `phrase-bench --raveform RAVEFORM --dir AUDIO_DIR` to read Raveform
+  directly from a local folder (no sidecars written): local audio files are
+  matched by Raveform track ID in their filename, labels map to the bench
+  families (`intro`/`altintro` -> Intro, `buildup` -> Up, `drop` -> Chorus,
+  `breakdown`/`bridge`/`cooldown` -> Down, `outro`/`altoutro` -> Outro; the
+  trailing `end` marker is skipped), neighbouring same-family sections merge
+  for intro/outro edges, and section starts count bars on a beat grid built
+  from Raveform's annotated downbeats. Raveform's dataset is CC BY 4.0 (paper
+  and Hugging Face card); annotations stayed under `~/raveform` and local
+  audio was downloaded from Raveform's linked tracks under
+  `~/raveform/audio`, both outside the repository. No annotations, sidecars,
+  audio, titles or track IDs were committed, attached or uploaded.
+
+  Reproduce with
+  `cargo run --release -p phrase-bench -- --raveform ~/raveform --dir ~/raveform/audio --both-grids`
+  and add `--phase 0` for the forced phase; the local private folder runs
+  with `--dir ~/music --both-grids` and `--phase 0`. On the 35 matched
+  Raveform tracks (278 reference cuts), `current`:
+
+  | Phase | F1@0 | P@1 | R@1 | F1@1 | F1@4 | sect.F1@1 | Labels | on4% | on8% | intro± | outro± | two-grids within 1 bar |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | estimated | 65% | 67% | 67% | 67% | 71% | 61% | 68% | 78% | 63% | 0.0 | 2.0 | 254/288 (88%), Beat This! 283 cuts |
+  | forced 0 | 56% | 62% | 55% | 58% | 71% | 54% | 68% | 100% | 81% | 0.0 | 4.0 | 223/264 (84%), Beat This! 263 cuts |
+
+  Forced phase 0 lifts the 4/8-bar shares (100%/81%) but lowers boundary
+  F1@0/@1 (@1 58% vs 67%), so the estimated phase stays the default and no
+  detector weights were retuned. The local private folder present (17 tracks;
+  the older ten-track folder has since grown) has no reference sidecars, so
+  only alignment and cross-grid numbers apply: estimated phase `current` on
+  4-bar 86/139 (62%) and 8-bar 35/139 (25%), two-grids 118/142 (83%); forced
+  phase 0 on 4-bar 121/121 (100%) and 8-bar 56/121 (46%), two-grids 102/117
+  (87%). No follow-up detector fix was filed from this baseline. Documents
+  changed: `crates/phrase-bench/src/main.rs`,
+  `crates/phrase-bench/Cargo.toml`, `Cargo.lock` and this plan.
 
 - **Phrasing spot-check and aggregate (#1752).** Re-ran `phrase-bench`,
   `odd_meter_check` and `render_waveforms` (the latter two from #1701/#1780)

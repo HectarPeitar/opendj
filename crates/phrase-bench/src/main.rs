@@ -3,6 +3,7 @@
 //!
 //!     cargo run --release -p phrase-bench -- LIBRARY [--limit N] [--csv] [--tracks] [--both-grids]
 //!     cargo run --release -p phrase-bench -- --dir DIR [--tracks] [--both-grids] [--phase N] [--sweep]
+//!     cargo run --release -p phrase-bench -- --raveform RAFEVORM --dir AUDIO_DIR [--limit N] [--tracks] [--both-grids] [--phase N]
 //!
 //! LIBRARY is openDJ's `library.sqlite` (on macOS in
 //! `~/Library/Application Support/openDJ`): every track there with phrases
@@ -42,6 +43,14 @@
 //! `OPENDJ_MODELS`; `--dsp-grid` keeps the standard analysis's grid, and
 //! `--own-grid` ignores the grid a reference file gives.
 //!
+//! `--raveform` reads the Raveform dataset (CC BY 4.0) directly from a local
+//! folder instead of sidecars: `RAVEFORM` may be the extracted `raveform`
+//! folder or its parent, and local audio files in `--dir` are matched by the
+//! Raveform track ID in their filename. Raveform labels map to the bench
+//! families and section starts are counted in bars on its annotated beats
+//! and downbeats. Nothing is written; keep the dataset and audio outside
+//! this repository.
+//!
 //! For a visual check, the `render_waveforms` example draws each track's
 //! waveforms with its phrases, as the app does, and writes an HTML gallery:
 //!
@@ -52,7 +61,7 @@ mod methods;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use opendj_engine::beats::BeatGrid;
+use opendj_engine::beats::{BeatGrid, GridMarker};
 use opendj_engine::phrases::{self, Params, Phrase, PhraseKind};
 use opendj_engine::track::{MarkerKind, Source, Track};
 use opendj_engine::{analysis, beatthis, decode};
@@ -65,6 +74,7 @@ static OWN_GRID: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::
 struct Options {
     library: PathBuf,
     dir: Option<PathBuf>,
+    raveform: Option<PathBuf>,
     limit: usize,
     csv: bool,
     tracks: bool,
@@ -77,6 +87,7 @@ fn options() -> Result<Options, String> {
     let mut o = Options {
         library: PathBuf::new(),
         dir: None,
+        raveform: None,
         limit: usize::MAX,
         csv: false,
         tracks: false,
@@ -107,10 +118,18 @@ fn options() -> Result<Options, String> {
             "--own-grid" => OWN_GRID.store(true, std::sync::atomic::Ordering::Relaxed),
             "--sweep" => o.sweep = true,
             "--dir" => o.dir = Some(PathBuf::from(args.next().ok_or("--dir needs a folder")?)),
+            "--raveform" => {
+                o.raveform = Some(PathBuf::from(
+                    args.next().ok_or("--raveform needs a folder")?,
+                ))
+            }
             "-h" | "--help" => return Err(String::new()),
             _ if o.library.as_os_str().is_empty() => o.library = PathBuf::from(a),
             _ => return Err(format!("unexpected argument {a}")),
         }
+    }
+    if o.raveform.is_some() && o.dir.is_none() {
+        return Err("--raveform needs --dir with the local audio folder".into());
     }
     if o.library.as_os_str().is_empty() && o.dir.is_none() {
         return Err("give the path of openDJ's library.sqlite".into());
@@ -447,7 +466,7 @@ fn reference(text: &str) -> (Option<(f64, f64)>, Bars) {
     (bpm.map(|b| (b, first)), bars)
 }
 
-fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
+fn audio_files(dir: &Path) -> Vec<PathBuf> {
     let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
         .map(|r| r.filter_map(|e| e.ok().map(|e| e.path())).collect())
         .unwrap_or_default();
@@ -457,9 +476,34 @@ fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
         })
     });
     files.sort();
-    files.truncate(limit);
+    files
+}
+
+fn empty_track(stem: &str, path: PathBuf) -> Track {
+    Track {
+        id: 0,
+        artist: String::new(),
+        title: stem.to_string(),
+        album: String::new(),
+        genre: String::new(),
+        rating: 0,
+        bpm: 0.0,
+        key: String::new(),
+        duration: 0.0,
+        first_beat: 0.0,
+        grid: Default::default(),
+        source: Source::File(path),
+        waveform: Default::default(),
+        audio: None,
+        cover: None,
+        info: Default::default(),
+    }
+}
+
+fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
+    let files = audio_files(dir);
     let mut out = Vec::new();
-    for path in files {
+    for path in files.into_iter().take(limit) {
         let stem = path
             .file_stem()
             .unwrap_or_default()
@@ -473,24 +517,7 @@ fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
             }
             Err(_) => (None, None),
         };
-        let mut base = Track {
-            id: 0,
-            artist: String::new(),
-            title: stem.clone(),
-            album: String::new(),
-            genre: String::new(),
-            rating: 0,
-            bpm: 0.0,
-            key: String::new(),
-            duration: 0.0,
-            first_beat: 0.0,
-            grid: Default::default(),
-            source: Source::File(path.clone()),
-            waveform: Default::default(),
-            audio: None,
-            cover: None,
-            info: Default::default(),
-        };
+        let mut base = empty_track(&stem, path.clone());
         if let Some((bpm, first)) =
             grid.filter(|_| !OWN_GRID.load(std::sync::atomic::Ordering::Relaxed))
         {
@@ -526,6 +553,239 @@ fn from_dir(dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
                     grids,
                 })
             }
+            Err(e) => eprintln!("skipped {}: {e}", path.display()),
+        }
+    }
+    out
+}
+
+/// Raveform's functional labels in this bench's phrase families.
+fn raveform_family(name: &str) -> Family {
+    match name {
+        "intro" | "altintro" => Family::Intro,
+        "buildup" => Family::Up,
+        "drop" => Family::Chorus,
+        "breakdown" | "bridge" | "cooldown" => Family::Down,
+        "outro" | "altoutro" => Family::Outro,
+        _ => Family::Other,
+    }
+}
+
+/// The Raveform metadata needed for a reference: its local track ID, its
+/// structure beats key, tempo and section starts in seconds.
+#[derive(Clone)]
+struct RaveformTrack {
+    id: String,
+    key: String,
+    average_bpm: f64,
+    duration: f64,
+    sections: Vec<(String, f64)>,
+}
+
+struct RaveformBeat {
+    time: f64,
+    downbeat: i32,
+}
+
+fn parse_raveform_segments(text: &str) -> Result<Vec<RaveformTrack>, String> {
+    let value: serde_json::Value =
+        serde_json::from_str(text).map_err(|e| format!("bad Raveform segments.json: {e}"))?;
+    let entries = value
+        .as_array()
+        .ok_or("Raveform segments.json is not an array")?;
+    let mut tracks = Vec::with_capacity(entries.len());
+    for e in entries {
+        let (Some(id), Some(key)) = (
+            e.get("id").and_then(|v| v.as_str()),
+            e.get("key").and_then(|v| v.as_str()),
+        ) else {
+            continue;
+        };
+        let average_bpm = e.get("average_bpm").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let duration = e.get("duration").and_then(|v| v.as_f64()).unwrap_or(0.0);
+        let sections = e
+            .get("sections")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+            .filter_map(|s| {
+                Some((
+                    s.get("name")?.as_str()?.to_string(),
+                    s.get("start")?.as_f64()?,
+                ))
+            })
+            .collect();
+        tracks.push(RaveformTrack {
+            id: id.to_string(),
+            key: key.to_string(),
+            average_bpm,
+            duration,
+            sections,
+        });
+    }
+    Ok(tracks)
+}
+
+fn parse_raveform_beats(text: &str) -> Vec<RaveformBeat> {
+    // Skip the header line: time,downbeat,section.
+    text.lines()
+        .skip(1)
+        .filter_map(|line| {
+            let mut cols = line.split(',');
+            let time = cols.next()?.trim().parse().ok()?;
+            let downbeat = cols.next()?.trim().parse().ok()?;
+            Some(RaveformBeat { time, downbeat })
+        })
+        .collect()
+}
+
+/// A beat grid through Raveform's annotated downbeats, one marker a bar.
+fn raveform_grid(beats: &[RaveformBeat], average_bpm: f64) -> Option<(BeatGrid, f64)> {
+    let meter = beats
+        .iter()
+        .map(|b| b.downbeat)
+        .max()
+        .filter(|m| (1..=16).contains(m))
+        .unwrap_or(4) as f64;
+    let downbeats: Vec<f64> = beats
+        .iter()
+        .filter(|b| b.downbeat == 1)
+        .map(|b| b.time)
+        .collect();
+    let mut markers = Vec::new();
+    let mut last_bpm = average_bpm;
+    for w in downbeats.windows(2) {
+        let span = w[1] - w[0];
+        if span > 1e-6 {
+            let bpm = meter * 60.0 / span;
+            if bpm.is_finite() && bpm > 1.0 {
+                markers.push(GridMarker { seconds: w[0], bpm });
+                last_bpm = bpm;
+            }
+        }
+    }
+    if let Some(&last) = downbeats.last() {
+        if last_bpm > 1.0 {
+            markers.push(GridMarker {
+                seconds: last,
+                bpm: last_bpm,
+            });
+        }
+    }
+    let mut grid = BeatGrid::new(markers);
+    if grid.is_empty() && average_bpm > 1.0 {
+        let first = downbeats
+            .first()
+            .copied()
+            .or_else(|| beats.first().map(|b| b.time))
+            .unwrap_or(0.0);
+        grid = BeatGrid::constant(average_bpm, first);
+    }
+    if grid.is_empty() {
+        None
+    } else {
+        Some((grid.with_beats_per_bar(meter), meter))
+    }
+}
+
+/// Raveform's annotated grid and section starts as bars from its first
+/// downbeat (bar 1), clamped for pickups before it.
+fn raveform_reference(track: &RaveformTrack, beats_text: &str) -> Option<(BeatGrid, Bars)> {
+    let beats = parse_raveform_beats(beats_text);
+    let (grid, meter) = raveform_grid(&beats, track.average_bpm)?;
+    let mut bars: Bars = track
+        .sections
+        .iter()
+        .filter(|(name, _)| name != "end" && name != "start")
+        .map(|(name, start)| {
+            (
+                (grid.beat_at(*start) / meter).max(0.0),
+                raveform_family(name),
+            )
+        })
+        .collect();
+    bars.sort_by(|a, b| a.0.total_cmp(&b.0));
+    Some((grid, bars))
+}
+
+fn audio_for_id(files: &[PathBuf], id: &str) -> Option<PathBuf> {
+    files
+        .iter()
+        .find(|p| {
+            p.file_stem()
+                .and_then(|s| s.to_str())
+                .is_some_and(|s| s.contains(id))
+        })
+        .cloned()
+}
+
+fn from_raveform(raveform: &Path, dir: &Path, limit: usize, both_grids: bool) -> Vec<Case> {
+    let root = if raveform.join("structures/segments.json").is_file() {
+        raveform.to_path_buf()
+    } else if raveform.join("raveform/structures/segments.json").is_file() {
+        raveform.join("raveform")
+    } else {
+        eprintln!("no structures/segments.json under {}", raveform.display());
+        std::process::exit(1);
+    };
+    let text = match std::fs::read_to_string(root.join("structures/segments.json")) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("can't read Raveform segments.json: {e}");
+            std::process::exit(1);
+        }
+    };
+    let tracks = match parse_raveform_segments(&text) {
+        Ok(t) => t,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
+    let files = audio_files(dir);
+    let mut matched: Vec<(RaveformTrack, PathBuf)> = tracks
+        .into_iter()
+        .filter_map(|t| audio_for_id(&files, &t.id).map(|p| (t, p)))
+        .collect();
+    matched.sort_by(|a, b| a.1.cmp(&b.1));
+    eprintln!(
+        "{} Raveform tracks matched in {}",
+        matched.len(),
+        dir.display()
+    );
+    let mut out = Vec::new();
+    for (rf, path) in matched.into_iter().take(limit) {
+        let beats_path = root
+            .join("structures/beats")
+            .join(format!("{}.beat.csv", rf.key));
+        let beats = match std::fs::read_to_string(&beats_path) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("skipped {}: no Raveform beats ({e})", path.display());
+                continue;
+            }
+        };
+        let Some((grid, truth)) = raveform_reference(&rf, &beats) else {
+            eprintln!("skipped {}: no usable Raveform beats", path.display());
+            continue;
+        };
+        let stem = path
+            .file_stem()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .to_string();
+        let mut base = empty_track(&stem, path.clone());
+        base.duration = rf.duration;
+        if !OWN_GRID.load(std::sync::atomic::Ordering::Relaxed) {
+            base.set_grid(grid);
+        }
+        match analysed(&base, &path, both_grids) {
+            Ok((track, grids)) => out.push(Case {
+                name: stem,
+                track,
+                truth: Some(truth),
+                grids,
+            }),
             Err(e) => eprintln!("skipped {}: {e}", path.display()),
         }
     }
@@ -570,15 +830,16 @@ impl Score {
         let (on4, on8, _) = grid_counts(ours);
         self.on4 += on4;
         self.on8 += on8;
-        let (ts, os) = (cuts(&merged(truth)), cuts(&merged(ours)));
+        let (truth_merged, ours_merged) = (merged(truth), merged(ours));
+        let (ts, os) = (cuts(&truth_merged), cuts(&ours_merged));
         self.sec_truth += ts.len();
         self.sec_found += os.len();
         self.sec_hit1 += hits(&ts, &os, 1.0);
         let end = t.beat_at(t.duration) / t.beats_per_bar() - first;
         self.agree_bars += agreement(truth, ours, end);
         self.bars += end.floor();
-        let (ti, to) = edges(truth);
-        let (oi, oo) = edges(ours);
+        let (ti, to) = edges(&truth_merged);
+        let (oi, oo) = edges(&ours_merged);
         self.intro_err
             .extend(ti.zip(oi).map(|(a, b)| (a - b).abs()));
         self.outro_err
@@ -636,12 +897,16 @@ fn main() {
             eprintln!(
                 "       phrase-bench --dir DIR [--limit N] [--tracks] [--both-grids] [--phase N] [--sweep]"
             );
+            eprintln!(
+                "       phrase-bench --raveform RAFEVORM --dir DIR [--limit N] [--tracks] [--both-grids] [--phase N]"
+            );
             std::process::exit(2);
         }
     };
-    let cases = match &o.dir {
-        Some(d) => from_dir(d, o.limit, o.both_grids),
-        None => from_library(&o),
+    let cases = match (&o.raveform, &o.dir) {
+        (Some(r), Some(d)) => from_raveform(r, d, o.limit, o.both_grids),
+        (None, Some(d)) => from_dir(d, o.limit, o.both_grids),
+        _ => from_library(&o),
     };
     let methods = methods::all(o.phase);
     let feats: Vec<_> = cases
@@ -1055,6 +1320,71 @@ mod tests {
     }
 
     #[test]
+    fn raveform_labels_map_to_bench_families() {
+        assert_eq!(raveform_family("intro"), Family::Intro);
+        assert_eq!(raveform_family("altintro"), Family::Intro);
+        assert_eq!(raveform_family("buildup"), Family::Up);
+        assert_eq!(raveform_family("drop"), Family::Chorus);
+        assert_eq!(raveform_family("breakdown"), Family::Down);
+        assert_eq!(raveform_family("bridge"), Family::Down);
+        assert_eq!(raveform_family("cooldown"), Family::Down);
+        assert_eq!(raveform_family("outro"), Family::Outro);
+        assert_eq!(raveform_family("altoutro"), Family::Outro);
+        assert_eq!(raveform_family("end"), Family::Other);
+    }
+
+    #[test]
+    fn raveform_sections_count_bars_on_annotated_downbeats() {
+        let json = r#"[{
+            "id": "AAAAAAAAAAA",
+            "key": "0001.AAAAAAAAAAA",
+            "average_bpm": 120.0,
+            "sections": [
+                {"name": "altintro", "start": 0.0},
+                {"name": "intro", "start": 1.0},
+                {"name": "drop", "start": 3.0},
+                {"name": "cooldown", "start": 4.0},
+                {"name": "outro", "start": 5.0},
+                {"name": "end", "start": 6.0}
+            ]
+        }]"#;
+        let tracks = parse_raveform_segments(json).expect("segments");
+        assert_eq!(tracks.len(), 1);
+        // A two-beat pickup before the first downbeat at 1 s; downbeats
+        // every 2 s (4 beats at 120 BPM), so bar 0 starts at 1 s.
+        let beats = "time,downbeat,section\n\
+0,3,altintro\n0.5,4,altintro\n\
+1,1,intro\n1.5,2,intro\n2,3,intro\n2.5,4,intro\n\
+3,1,drop\n3.5,2,drop\n4,3,drop\n4.5,4,drop\n\
+5,1,outro\n";
+        let (grid, bars) = raveform_reference(&tracks[0], beats).expect("reference");
+        assert_eq!(grid.beats_per_bar(), 4.0);
+        assert_eq!(
+            bars,
+            vec![
+                (0.0, Family::Intro),
+                (0.0, Family::Intro),
+                (1.0, Family::Chorus),
+                (1.5, Family::Down),
+                (2.0, Family::Outro),
+            ]
+        );
+    }
+
+    #[test]
+    fn raveform_audio_matches_ids_in_filenames() {
+        let files = vec![
+            PathBuf::from("/tmp/Title [AAAAAAAAAAA].mp3"),
+            PathBuf::from("/tmp/other.mp3"),
+        ];
+        assert_eq!(
+            audio_for_id(&files, "AAAAAAAAAAA"),
+            Some(PathBuf::from("/tmp/Title [AAAAAAAAAAA].mp3"))
+        );
+        assert_eq!(audio_for_id(&files, "BBBBBBBBBBB"), None);
+    }
+
+    #[test]
     fn edges_and_labels() {
         let truth: Bars = vec![
             (0.0, Family::Intro),
@@ -1067,6 +1397,14 @@ mod tests {
             (48.0, Family::Outro),
         ];
         assert_eq!(edges(&truth), (Some(16.0), Some(48.0)));
+        let repeated: Bars = vec![
+            (0.0, Family::Intro),
+            (8.0, Family::Intro),
+            (16.0, Family::Chorus),
+            (48.0, Family::Outro),
+            (56.0, Family::Outro),
+        ];
+        assert_eq!(edges(&merged(&repeated)), (Some(16.0), Some(48.0)));
         assert_eq!(agreement(&truth, &ours, 64.0), 60.0);
         assert_eq!(ours_family(PhraseKind::Drop), theirs_family("Chorus"));
         assert_eq!(theirs_family("Verse 2"), Family::Verse);
