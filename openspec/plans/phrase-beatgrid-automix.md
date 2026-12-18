@@ -22,10 +22,10 @@ change when its scope is settled.
       events on 28/35 Raveform tracks (was 5/35), with the 8/16 fallback when
       no period stands out; Raveform gate rerun and recorded in the Done
       section.
-- [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
-      beat-bench PR, or record why it is not needed; any grid work after it
-      (cross-grid agreement drives phrase cuts) gets its own beat-bench
-      before/after numbers first.
+- [x] **Beat-grid baseline (#1175 / #1176)** — finished as the new
+      `beat-bench` crate replacing the old open PR #1176; results are in the
+      Done section. Any grid work after it (cross-grid agreement drives
+      phrase cuts) gets its own beat-bench before/after numbers first.
 - [ ] **#1757** — edit phrase sections from the overview and set hot cues from
       sections; user-visible correction path, feeds Automix and Smart Cues.
 - [x] **Phrase quantize / armed PLAY** (`add-phrase-aware-automix` 2.2) —
@@ -131,6 +131,47 @@ the countdown as unbuilt. Both are now verified and ticked.
    measurement loop in item 2.
 
 ## Done
+
+- **Beat-grid baseline (#1175 / #1176).** Added the `beat-bench` dev crate
+  (`crates/beat-bench`, replacing the old open PR #1176): 15 rendered
+  Groove Box test tracks with exact beats and bar 1, `--dir` audio with
+  `.beats` files, and `fetch-gtzan.sh` for 30 GTZAN excerpts at pinned
+  revisions (audio stays outside the repository). Each track is scored with
+  the Standard grid and Beat This!: tempo (right within 4 %, half/double or
+  related, wrong), beat and bar-line F1 at 70 ms, bar 1 offset in beats,
+  CMLt/AMLt continuity, and Beat This!'s raw beat/downbeat F1 before the fit.
+
+  Decisions: bar lines and the bar 1 offset follow the grid's inferred meter
+  (`BeatGrid::beats_per_bar`), not fixed four-beat bars; the offset is signed
+  (positive means the grid's bars are later) and wraps to the nearest bar
+  line, and the summary counts bar 1 right only when offset 0 covers over
+  half the bars; `beatthis::refine_with_beats` returns the network's beats
+  and downbeats before phase checks and the fit because `Analysis.downbeats`
+  now holds the downbeats aligned to the fitted grid. Tests: 6 unit tests (3
+  metrics, meter-aware bar lines, signed bar offset and pickup positions in
+  written `.beats`).
+
+  Baseline on this branch (engine with #1775/#1777), run with
+  `cargo run --release -p beat-bench -- --dir ~/beat-bench/gtzan` after
+  `crates/beat-bench/fetch-gtzan.sh ~/beat-bench/gtzan`:
+
+  | Set / mode | Tempo right | Bar 1 right | Beat F1 | Bar F1 | CMLt | AMLt |
+  | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+  | Rendered, Standard | 11/15 | 8/15 | 0.74 | 0.58 | 0.67 | 0.79 |
+  | Rendered, Beat This! | 14/15 | 11/15 | 0.94 | 0.62 | 0.90 | 0.97 |
+  | GTZAN, Standard | 15/30 | 6/30 | 0.50 | 0.18 | 0.38 | 0.62 |
+  | GTZAN, Beat This! | 24/30 | 22/30 | 0.82 | 0.71 | 0.74 | 0.93 |
+
+  Beat This!'s raw network beats/downbeats average 0.85/0.66 F1 on rendered
+  tracks and 0.85/0.74 on GTZAN. The in-flight #1775 meter inference reads two
+  beats per bar on several rendered 4/4 tracks (and five on
+  `psytrance-145`), which lowers rendered Beat This! bar F1 and bar 1 right
+  despite strong beat F1; recorded as the new baseline, not tuned. No audio,
+  annotations, titles or track IDs were committed. Documents changed:
+  `Cargo.toml`, `Cargo.lock`, `crates/beat-bench/Cargo.toml`,
+  `crates/beat-bench/src/main.rs`, `crates/beat-bench/src/metrics.rs`,
+  `crates/beat-bench/src/render.rs`, `crates/beat-bench/fetch-gtzan.sh`,
+  `crates/engine/src/beatthis.rs` and this plan.
 
 - **Measured phrase period from boundary events (#1692 layer 3).**
   `phrases::period_estimate` no longer requires a measured period's phase to
