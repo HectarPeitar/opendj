@@ -57,6 +57,34 @@ the countdown as unbuilt. Both are now verified and ticked.
    meters, so extend it rather than adding a second viewer unless interactive
    audio playback or a reference-grid overlay is needed.
 
+   What the #1719 Raveform baseline says to do next, in order:
+   - **#1692 layer 3 — measured phrase period** first: replace the 8/16
+     fallback with a period measured from boundary events. This is the next
+     detector change and its gate is rerunning the same Raveform command
+     (estimated phase and `--phase 0`).
+   - **#1692 layer 5 / #1495 — structure labels and song sections** next:
+     fifteen section kinds with families, vocal share and Trim target the
+     labels score (68%) and section agreement more than raw boundary F1;
+     larger change, only after the measurement loop.
+   - **Beat-grid work after #1175/#1176**: cross-grid agreement is 88% on
+     Raveform, so grid differences still move cuts; grid changes get their
+     own beat-bench before/after numbers first.
+   - **#1757 — edit sections and set hot cues from sections**: the practical
+     correction path for real misses; does not train the detector on this set.
+   - **#1692 layers 1–2 — aligned fallbacks and vocal-aware in/out** mainly
+     improve Automix mix points, not phrase-boundary F1.
+
+   What the #1719 numbers suggest about the gap: F1@1 (67%) is only slightly
+   above F1@4 (71%), so most misses are missed, extra or structurally
+   different cuts rather than cuts one or two bars off. Forcing phase 0
+   raises on-4-bar/on-8-bar shares to 100%/81% but lowers F1@1 to 58%, so
+   hard-locking to the 4-bar grid is not the fix. Outro start error is 2 bars
+   against 0 for intro end, so outro placement may be a separate follow-up
+   area. Labels at 68% point at the label vocabulary/families (#1495), not
+   just boundary placement. Re-run the same command after each layer, file
+   detector follow-ups only where the detector genuinely misses, and never
+   tune weights to this set.
+
 3. **Structure labels and song sections (#1495, plan PR #1496).**
    The layer-5 direction: fifteen section kinds in song and energy families
    plus Trim, vocal share picking the family, rename-by-right-click, imports
@@ -75,6 +103,8 @@ the countdown as unbuilt. Both are now verified and ticked.
       IDs committed. Results are in the Done section.
 - [x] **#1719** — run the local-only Raveform benchmark; no audio,
       annotations, titles or IDs committed. Results are in the Done section.
+- [ ] **#1692 layer 3 — measured phrase period** — next detector change;
+      rerun the Raveform gate (estimated phase and `--phase 0`) after it.
 - [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
       beat-bench PR, or record why it is not needed before the next grid change.
 - [ ] **#1757** — edit phrase sections from the overview and set hot cues from
@@ -119,8 +149,9 @@ the countdown as unbuilt. Both are now verified and ticked.
   only alignment and cross-grid numbers apply: estimated phase `current` on
   4-bar 86/139 (62%) and 8-bar 35/139 (25%), two-grids 118/142 (83%); forced
   phase 0 on 4-bar 121/121 (100%) and 8-bar 56/121 (46%), two-grids 102/117
-  (87%). No follow-up detector fix was filed from this baseline. Documents
-  changed: `crates/phrase-bench/src/main.rs`,
+  (87%). No follow-up detector fix was filed from this baseline; the planned
+  improvements and readings of these numbers are under Open gaps item 2.
+  Documents changed: `crates/phrase-bench/src/main.rs`,
   `crates/phrase-bench/Cargo.toml`, `Cargo.lock` and this plan.
 
 - **Phrasing spot-check and aggregate (#1752).** Re-ran `phrase-bench`,
