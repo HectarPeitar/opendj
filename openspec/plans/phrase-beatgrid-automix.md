@@ -6,6 +6,37 @@ are still owned by `add-phrase-analysis`, `add-phrase-aware-automix` and
 `improve-beatgrids`, or by the issues named below. Turn an item into its own
 change when its scope is settled.
 
+## Checklist (recommended order)
+
+- [x] **#1776** — waveform draws bar lines and numbers from the grid meter;
+      smallest item, finishes the odd-meter pipeline, no new tuning data needed.
+      Acceptance: 4/4 pixel-identical, before/after renders on odd-meter tracks,
+      `frame_bench` shows no regression. Implemented in PR #1780 (stacked on
+      #1775 and #1701, awaiting merge).
+- [x] **#1752** — measure phrasing on real material once #1751 lands:
+      spot-check the nine neutral recordings; no audio, annotations, titles or
+      IDs committed. Results are in the Done section.
+- [x] **#1719** — run the local-only Raveform benchmark; no audio,
+      annotations, titles or IDs committed. Results are in the Done section.
+- [x] **#1692 layer 3 — measured phrase period** — measured from boundary
+      events on 28/35 Raveform tracks (was 5/35), with the 8/16 fallback when
+      no period stands out; Raveform gate rerun and recorded in the Done
+      section.
+- [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
+      beat-bench PR, or record why it is not needed before the next grid change.
+- [ ] **#1757** — edit phrase sections from the overview and set hot cues from
+      sections; user-visible correction path, feeds Automix and Smart Cues.
+- [x] **Phrase quantize / armed PLAY** (`add-phrase-aware-automix` 2.2) —
+      engine test, SYNC popover, deck header blinking state, user guide;
+      shipped as PR #1781 (Part of #425).
+- [ ] **#1495 structure labels** — decide on the fifteen-kind plan PR #1496
+      only after the measurement loop above.
+- [x] Verify `add-phrase-analysis` 1.5b and `add-phrase-aware-automix` 2.1
+      countdown tasks against `beat_counter.rs` / `deck_header.slint`; tick or
+      close them.
+- [ ] When an item starts, move its steps into its owning change's `tasks.md`
+      (or a new change's) and tick them there in the same PR that ships them.
+
 ## Already in flight
 
 - **#1775** — grid meter and odd-meter bars (`BeatGrid::beats_per_bar`, meter
@@ -90,32 +121,6 @@ the countdown as unbuilt. Both are now verified and ticked.
    plus Trim, vocal share picking the family, rename-by-right-click, imports
    mapped to the closest kind. Larger detector change; only after the
    measurement loop in item 2.
-
-## Checklist (recommended order)
-
-- [x] **#1776** — waveform draws bar lines and numbers from the grid meter;
-      smallest item, finishes the odd-meter pipeline, no new tuning data needed.
-      Acceptance: 4/4 pixel-identical, before/after renders on odd-meter tracks,
-      `frame_bench` shows no regression. Implemented in PR #1780 (stacked on
-      #1775 and #1701, awaiting merge).
-- [x] **#1752** — measure phrasing on real material once #1751 lands:
-      spot-check the nine neutral recordings; no audio, annotations, titles or
-      IDs committed. Results are in the Done section.
-- [x] **#1719** — run the local-only Raveform benchmark; no audio,
-      annotations, titles or IDs committed. Results are in the Done section.
-- [x] **#1692 layer 3 — measured phrase period** — measured from boundary
-      events on 28/35 Raveform tracks (was 5/35), with the 8/16 fallback when
-      no period stands out; Raveform gate rerun and recorded in the Done
-      section.
-- [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
-      beat-bench PR, or record why it is not needed before the next grid change.
-- [ ] **#1757** — edit phrase sections from the overview and set hot cues from
-      sections; user-visible correction path, feeds Automix and Smart Cues.
-- [x] **Phrase quantize / armed PLAY** (`add-phrase-aware-automix` 2.2) —
-      engine test, SYNC popover, deck header blinking state, user guide;
-      shipped as PR #1781 (Part of #425).
-- [ ] **#1495 structure labels** — decide on the fifteen-kind plan PR #1496
-      only after the measurement loop above.
 
 ## Done
 
@@ -259,14 +264,6 @@ the countdown as unbuilt. Both are now verified and ticked.
   `live_trace.rs`, `main.rs` and `browser/cues.rs`. Docs: `guide/music.md`,
   `guide/decks.md`, `CONTRIBUTING.md`, `CLAUDE.md`. Waiting on #1775 and #1701
   to merge.
-
-Housekeeping:
-
-- [x] Verify `add-phrase-analysis` 1.5b and `add-phrase-aware-automix` 2.1
-      countdown tasks against `beat_counter.rs` / `deck_header.slint`; tick or
-      close them.
-- [ ] When an item starts, move its steps into its owning change's `tasks.md`
-      (or a new change's) and tick them there in the same PR that ships them.
 
 ## Working rules
 
