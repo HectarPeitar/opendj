@@ -58,10 +58,10 @@ the countdown as unbuilt. Both are now verified and ticked.
    audio playback or a reference-grid overlay is needed.
 
    What the #1719 Raveform baseline says to do next, in order:
-   - **#1692 layer 3 — measured phrase period** first: replace the 8/16
-     fallback with a period measured from boundary events. This is the next
-     detector change and its gate is rerunning the same Raveform command
-     (estimated phase and `--phase 0`).
+   - **#1692 layer 3 — measured phrase period** (done) replaced the 8/16
+     fallback with a period measured from boundary events; the Raveform gate
+     was rerun (estimated phase and `--phase 0`) and results are in the Done
+     section.
    - **#1692 layer 5 / #1495 — structure labels and song sections** next:
      fifteen section kinds with families, vocal share and Trim target the
      labels score (68%) and section agreement more than raw boundary F1;
@@ -103,8 +103,10 @@ the countdown as unbuilt. Both are now verified and ticked.
       IDs committed. Results are in the Done section.
 - [x] **#1719** — run the local-only Raveform benchmark; no audio,
       annotations, titles or IDs committed. Results are in the Done section.
-- [ ] **#1692 layer 3 — measured phrase period** — next detector change;
-      rerun the Raveform gate (estimated phase and `--phase 0`) after it.
+- [x] **#1692 layer 3 — measured phrase period** — measured from boundary
+      events on 28/35 Raveform tracks (was 5/35), with the 8/16 fallback when
+      no period stands out; Raveform gate rerun and recorded in the Done
+      section.
 - [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
       beat-bench PR, or record why it is not needed before the next grid change.
 - [ ] **#1757** — edit phrase sections from the overview and set hot cues from
@@ -116,6 +118,47 @@ the countdown as unbuilt. Both are now verified and ticked.
       only after the measurement loop above.
 
 ## Done
+
+- **Measured phrase period from boundary events (#1692 layer 3).**
+  `phrases::period_estimate` no longer requires a measured period's phase to
+  cover a majority of boundary events: that gate rejected strong recurrence
+  when fills or extra changes outnumbered real boundaries. A candidate still
+  needs at least three boundary events on one phase and lag correlation at
+  least `PERIOD_SCORE`; the shorter period now wins a near tie within 10%
+  (`PERIOD_NEAR` 0.98 -> 0.90), and only a divisor of the strongest period
+  can win that tie, so a 32-bar harmonic no longer replaces its 16-bar base
+  period and an unrelated one-bar-off period cannot win either. No phrase
+  weights were retuned; the 8/16-bar prior remains the explicit fallback when
+  no candidate stands out. Added the regression test
+  `period_ignores_scattered_extra_changes_and_harmonics` (16-bar sections
+  with a swell inside each and a 128-bar track where the 32-bar harmonic
+  repeats) and `many_irregular_changes_have_no_period`; the 12-bar/8-bar/
+  no-period tests already cover the layer-3 acceptance fixtures.
+
+  Raveform gate rerun on the same 35 matched tracks (278 reference cuts),
+  `current` method; nothing tuned to the set:
+
+  | Phase | F1@0 | P@1 | R@1 | F1@1 | F1@4 | sect.F1@1 | Labels | on4% | on8% | intro± | outro± | two-grids within 1 bar |
+  |---|---|---|---|---|---|---|---|---|---|---|---|---|
+  | estimated before | 65% | 67% | 67% | 67% | 71% | 61% | 68% | 78% | 63% | 0.0 | 2.0 | 254/288 (88%), Beat This! 283 cuts |
+  | estimated after | 62% | 69% | 62% | 65% | 71% | 62% | 69% | 75% | 61% | 0.0 | 2.0 | 232/276 (84%), Beat This! 273 cuts |
+  | forced 0 before | 56% | 62% | 55% | 58% | 71% | 54% | 68% | 100% | 81% | 0.0 | 4.0 | 223/264 (84%), Beat This! 263 cuts |
+  | forced 0 after | 48% | 59% | 43% | 49% | 62% | 49% | 66% | 100% | 97% | 2.0 | 5.0 | 179/222 (81%), Beat This! 227 cuts |
+
+  Measured phrase periods rose from 5/35 tracks to 28/35 (8 bars x11, 16 bars
+  x11, 32 bars x4, 24 bars x2; fallback 30/35 -> 7/35). Applying them moves
+  the cut fit: estimated F1@1 67% -> 65% and two-grid agreement 254/288 ->
+  232/276; forced-phase 0 falls 58% -> 49% and two-grid 223/264 -> 179/222
+  because a measured period now pins the bar grid tighter than the old 4-bar
+  fallback did (on-8-bar 81% -> 97%). These are recorded, not retuned; no
+  detector follow-up was filed from this gate. No audio, annotations, titles
+  or IDs were committed. Reproduce with
+  `OPENDJ_MODELS=~/.opendj-models cargo run --profile fast -p phrase-bench -- --raveform ~/raveform --dir ~/raveform/audio --both-grids`
+  and add `--phase 0`. Documents changed:
+  `crates/engine/src/phrases.rs`,
+  `openspec/changes/add-phrase-analysis/tasks.md`,
+  `openspec/changes/add-phrase-analysis/specs/track-analysis/spec.md`
+  and this plan.
 
 - **Raveform phrase-cut benchmark (#1719, Part of #1691).** Added
   `phrase-bench --raveform RAVEFORM --dir AUDIO_DIR` to read Raveform
