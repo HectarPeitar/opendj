@@ -8657,6 +8657,7 @@ dependencies = [
  "opendj-controllers",
  "opendj-engine",
  "opendj-library",
+ "opendj-plugin-host",
  "opendj-waveform",
  "serde",
  "serde_json",
