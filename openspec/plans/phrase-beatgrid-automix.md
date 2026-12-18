@@ -23,14 +23,22 @@ change when its scope is settled.
       no period stands out; Raveform gate rerun and recorded in the Done
       section.
 - [ ] **Beat-grid baseline (#1175 / #1176)** — finish or replace the open
-      beat-bench PR, or record why it is not needed before the next grid change.
+      beat-bench PR, or record why it is not needed; any grid work after it
+      (cross-grid agreement drives phrase cuts) gets its own beat-bench
+      before/after numbers first.
 - [ ] **#1757** — edit phrase sections from the overview and set hot cues from
       sections; user-visible correction path, feeds Automix and Smart Cues.
 - [x] **Phrase quantize / armed PLAY** (`add-phrase-aware-automix` 2.2) —
       engine test, SYNC popover, deck header blinking state, user guide;
       shipped as PR #1781 (Part of #425).
-- [ ] **#1495 structure labels** — decide on the fifteen-kind plan PR #1496
-      only after the measurement loop above.
+- [x] **#1692 layers 1–2 — aligned fallbacks and vocal-aware in/out** —
+      covered by #1778 (in flight, with #1697/#1698); improves Automix mix
+      points rather than phrase-boundary F1.
+- [ ] **#1692 layer 5 / #1495 — structure labels and song sections** —
+      decide on the fifteen-kind plan PR #1496 only after the measurement
+      loop; implement the section kinds/families, vocal share and Trim.
+- [ ] **Re-run the Raveform gate after #1692 layer 5** — estimated phase and
+      `--phase 0`, same 35-track command, results in the plan and issue.
 - [x] Verify `add-phrase-analysis` 1.5b and `add-phrase-aware-automix` 2.1
       countdown tasks against `beat_counter.rs` / `deck_header.slint`; tick or
       close them.
