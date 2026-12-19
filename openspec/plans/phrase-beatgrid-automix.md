@@ -1,42 +1,49 @@
 # Plan: phrasing, beat detection and Automix
 
-Recorded 2026-12-17. Next steps after the open phrase / grid / Automix pull
-requests. This is a working plan, not an OpenSpec change: the remaining tasks
-are still owned by `add-phrase-analysis`, `add-phrase-aware-automix` and
+Recorded 2026-12-17; updated 2026-12-19 with the #1794/#1775 rebases,
+#1775/#1796 guards and the implementation/merge order. Next steps after
+the open phrase / grid / Automix pull requests. This is a working plan, not
+an OpenSpec change: the remaining tasks are still owned by
+`add-phrase-analysis`, `add-phrase-aware-automix` and
 `improve-beatgrids`, or by the issues named below. Turn an item into its own
 change when its scope is settled.
 
-## Checklist (recommended order)
+## Checklist (implementation and merge order)
 
-- [x] **#1776** — waveform draws bar lines and numbers from the grid meter;
-      smallest item, finishes the odd-meter pipeline, no new tuning data needed.
-      Acceptance: 4/4 pixel-identical, before/after renders on odd-meter tracks,
-      `frame_bench` shows no regression. Implemented in PR #1780 (stacked on
-      #1775 and #1701, awaiting merge).
-- [x] **#1752** — measure phrasing on real material once #1751 lands:
-      spot-check the nine neutral recordings; no audio, annotations, titles or
-      IDs committed. Results are in the Done section.
-- [x] **#1719** — run the local-only Raveform benchmark; no audio,
-      annotations, titles or IDs committed. Results are in the Done section.
-- [x] **#1692 layer 3 — measured phrase period** — measured from boundary
-      events on 28/35 Raveform tracks (was 5/35), with the 8/16 fallback when
-      no period stands out; Raveform gate rerun and recorded in the Done
-      section.
-- [x] **Beat-grid baseline (#1175 / #1176)** — finished as the new
-      `beat-bench` crate replacing the old open PR #1176; results are in the
-      Done section. Any grid work after it (cross-grid agreement drives
-      phrase cuts) gets its own beat-bench before/after numbers first.
-- [ ] **#1757** — edit phrase sections from the overview and set hot cues from
-      sections; user-visible correction path, feeds Automix and Smart Cues.
-- [x] **Phrase quantize / armed PLAY** (`add-phrase-aware-automix` 2.2) —
-      engine test, SYNC popover, deck header blinking state, user guide;
-      shipped as PR #1781 (Part of #425).
-- [x] **#1692 layers 1–2 — aligned fallbacks and vocal-aware in/out** —
-      covered by #1778 (in flight, with #1697/#1698); improves Automix mix
-      points rather than phrase-boundary F1.
-- [ ] **#1692 layer 5 / #1495 — structure labels and song sections** —
-      decide on the fifteen-kind plan PR #1496 only after the measurement
-      loop; implement the section kinds/families, vocal share and Trim.
+Land and rebase in this order; each stacked branch contains its predecessors
+until they merge:
+
+- [x] **#1701 — phrase-bench bar-grid metrics and waveform gallery** — merged
+      on `main`; baseline for the waveform and phrase-bench follow-ups.
+- [x] **#1794 — beat-bench baseline (#1175 / #1176)** — standalone commit;
+      ready, lands first. Any grid work uses its rendered + GTZAN numbers as
+      the before/after check. Results are in the Done section.
+- [x] **#1775 — grid meter and odd-meter bars** — rebased on #1794,
+      beat-bench switched to `BeatGrid::beats_per_bar()`, false-positive guard
+      and settle refit fixed; lands after #1794. Results are in Done.
+- [x] **#1776 / PR #1780 — waveform bar lines and numbers from the grid
+      meter** — implemented; depends on #1775 (#1701 is merged), rebase after
+      #1775.
+- [x] **#1777 — phrase phase and measured period, cuts on boundary evidence**
+      — implemented; rebase after #1775.
+- [x] **#1778 / #1692 layers 1–2 — aligned fallbacks and vocal-aware in/out**
+      — implemented; rebase after #1775 and #1777.
+- [x] **#1792 / #1719 — Raveform phrase-cut benchmark** — implemented;
+      rebase after #1777. Benchmark results are in Done.
+- [x] **#1793 / #1692 layer 3 — measured phrase period** — implemented;
+      rebase after #1792 and #1777.
+- [x] **#1796 — grid beat-phase tuning, pickup starts and interactive tuner**
+      — implemented; rebase after #1775, #1777 and #1793. High-band guard fix
+      waits there.
+- [x] **#1752 — phrasing spot-check and aggregate** — done on nine neutral
+      recordings; results are in Done.
+- [x] **#1781 — Phrase quantize / armed PLAY** (`add-phrase-aware-automix`
+      2.2) — implemented as PR #1781; lands once checks pass.
+- [ ] **#1757 — edit phrase sections from the overview and set hot cues from
+      sections** — user-visible correction path, feeds Automix and Smart Cues.
+- [ ] **#1692 layer 5 / #1495 — structure labels and song sections** — decide
+      on the fifteen-kind plan PR #1496 only after the measurement loop;
+      implement the section kinds/families, vocal share and Trim.
 - [ ] **Re-run the Raveform gate after #1692 layer 5** — estimated phase and
       `--phase 0`, same 35-track command, results in the plan and issue.
 - [x] Verify `add-phrase-analysis` 1.5b and `add-phrase-aware-automix` 2.1
@@ -47,15 +54,29 @@ change when its scope is settled.
 
 ## Already in flight
 
-- **#1775** — grid meter and odd-meter bars (`BeatGrid::beats_per_bar`, meter
-  inference, cache compatibility).
+Landing order: **#1794 → #1775 → #1777 → #1792 → #1793 → #1796**; #1780
+waits on #1775, #1778 on #1775/#1777, and #1781 on checks.
+
+- **#1794** — standalone beat-bench baseline; CI green and `CLEAN`, waiting
+  to merge first.
+- **#1775** — grid meter and odd-meter bars (`BeatGrid::beats_per_bar`,
+  meter inference, cache compatibility); rebased onto #1794 with the guard
+  and settle fixes, waiting on #1794 and CI.
 - **#1777** — phrase phase and measured period, cuts on boundary evidence
-  (Fixes #1695, #1696, #1750, #1751; Part of #1692). Stacked on #1775.
+  (Fixes #1695, #1696, #1750, #1751; Part of #1692). Stacked on #1775;
+  conflicts until rebased onto it after merge.
+- **#1792** — phrase-bench Raveform benchmark (#1719); stacked on #1777,
+  rebase after it lands.
+- **#1793** — measured phrase period (#1692 layer 3); stacked on #1792 and
+  #1777, rebase after them.
+- **#1796** — beat-phase tuning, pickup starts and interactive tuner; carries
+  the high-band bass-only guard fix; stacked on the grid/phrase history,
+  rebase after #1775, #1777 and #1793.
 - **#1778** — phrase-aware Automix: whole-phrase lengths, vocal-aware plans,
   bar-aligned starts and incoming cues, meter-aware bars (Fixes #1697, #1698;
   Part of #1692). Stacked on #1777 and #1775.
-- **#1722** — grid starts after a pickup; **#1773** — exact 200 fps beat-phase
-  frames and kick guard; **#1772** — keep a pending seek when beat sync snaps.
+- **#1780** — waveform bar lines, numbering and bar spacing follow the grid
+  meter (`Fixes #1776`). Stacked on #1775.
 - **#1781** — Phrase quantize size and armed PLAY (`add-phrase-aware-automix`
   2.2; Part of #425): Phrase is `quantize_beats` 0 in the SYNC and pads
   popovers; PLAY on a paused synced deck arms until the leader's next phrase
@@ -63,9 +84,10 @@ change when its scope is settled.
   sync/quantize changes, leader stop or any manual move. Adds `play_armed` for
   the header chip, fast-blinking PLAY and phone remote; the loader detects
   phrases on analysed tracks and grid edits. Ticked 2.1, 2.2, 3.2 and 1.5b;
-  docs `guide/decks.md` and `supported-controls.txt`.
-- **#1780** — waveform bar lines, numbering and bar spacing follow the grid
-  meter (`Fixes #1776`). Stacked on #1775 and #1701 (phrase-bench gallery).
+  docs `guide/decks.md` and `supported-controls.txt`; waiting on checks.
+- **#1722** — grid starts after a pickup; **#1773** — exact 200 fps beat-phase
+  frames and kick guard. Older open PRs carrying the same work now included in
+  #1796; #1772 (pending seek with beat sync) is merged.
 
 Phrase countdown already appears in the deck header through
 `crates/app/src/beat_counter.rs` and `crates/app/ui/deck_header.slint`; check
@@ -89,8 +111,9 @@ the countdown as unbuilt. Both are now verified and ticked.
      Results are in the Done section.
    - **#1719** (done) local-only Raveform benchmark for phrase cuts, with no
      data or audio committed; results are in the Done section.
-   - **#1175 / #1176** `beat-bench` for beat-grid before/after numbers, if
-     grid work continues. It is an existing old open PR, not a new crate.
+   - **#1794** `beat-bench` for beat-grid before/after numbers. It replaces the
+     old #1176 and is the new baseline; use its numbers for any later grid
+     work.
    Do not retune phrase weights without these baselines. A visual check is
    useful; `phrase-bench`'s `render_waveforms` gallery already covers bar
    meters, so extend it rather than adding a second viewer unless interactive
@@ -105,7 +128,7 @@ the countdown as unbuilt. Both are now verified and ticked.
      fifteen section kinds with families, vocal share and Trim target the
      labels score (68%) and section agreement more than raw boundary F1;
      larger change, only after the measurement loop.
-   - **Beat-grid work after #1175/#1176**: cross-grid agreement is 88% on
+   - **Beat-grid work after #1794**: cross-grid agreement is 88% on
      Raveform, so grid differences still move cuts; grid changes get their
      own beat-bench before/after numbers first.
    - **#1757 — edit sections and set hot cues from sections**: the practical
@@ -132,8 +155,8 @@ the countdown as unbuilt. Both are now verified and ticked.
 
 ## Done
 
-- **Beat-grid baseline (#1175 / #1176).** Added the `beat-bench` dev crate
-  (`crates/beat-bench`, replacing the old open PR #1176): 15 rendered
+- **Beat-grid baseline (#1794, #1175 / #1176).** Added the `beat-bench` dev
+  crate (`crates/beat-bench`, replacing the old open PR #1176): 15 rendered
   Groove Box test tracks with exact beats and bar 1, `--dir` audio with
   `.beats` files, and `fetch-gtzan.sh` for 30 GTZAN excerpts at pinned
   revisions (audio stays outside the repository). Each track is scored with
@@ -149,29 +172,69 @@ the countdown as unbuilt. Both are now verified and ticked.
   and downbeats before phase checks and the fit because `Analysis.downbeats`
   now holds the downbeats aligned to the fitted grid. Tests: 6 unit tests (3
   metrics, meter-aware bar lines, signed bar offset and pickup positions in
-  written `.beats`).
+  written `.beats`). The standalone commit is `3849bdd4` on `main`: it keeps
+  bar lines on a four-beat helper until #1775 lands and has no stacked
+  commits or plan-file edits. PR #1794 is clean and green, waiting to merge
+  first.
 
-  Baseline on this branch (engine with #1775/#1777), run with
+  Baseline on `main` with #1794, run with
   `cargo run --release -p beat-bench -- --dir ~/beat-bench/gtzan` after
   `crates/beat-bench/fetch-gtzan.sh ~/beat-bench/gtzan`:
 
   | Set / mode | Tempo right | Bar 1 right | Beat F1 | Bar F1 | CMLt | AMLt |
   | --- | ---: | ---: | ---: | ---: | ---: | ---: |
   | Rendered, Standard | 11/15 | 8/15 | 0.74 | 0.58 | 0.67 | 0.79 |
-  | Rendered, Beat This! | 14/15 | 11/15 | 0.94 | 0.62 | 0.90 | 0.97 |
+  | Rendered, Beat This! | 14/15 | 12/15 | 0.94 | 0.80 | 0.90 | 0.97 |
   | GTZAN, Standard | 15/30 | 6/30 | 0.50 | 0.18 | 0.38 | 0.62 |
-  | GTZAN, Beat This! | 24/30 | 22/30 | 0.82 | 0.71 | 0.74 | 0.93 |
+  | GTZAN, Beat This! | 24/30 | 22/30 | 0.81 | 0.71 | 0.73 | 0.93 |
 
   Beat This!'s raw network beats/downbeats average 0.85/0.66 F1 on rendered
-  tracks and 0.85/0.74 on GTZAN. The in-flight #1775 meter inference reads two
-  beats per bar on several rendered 4/4 tracks (and five on
-  `psytrance-145`), which lowers rendered Beat This! bar F1 and bar 1 right
-  despite strong beat F1; recorded as the new baseline, not tuned. No audio,
-  annotations, titles or track IDs were committed. Documents changed:
-  `Cargo.toml`, `Cargo.lock`, `crates/beat-bench/Cargo.toml`,
-  `crates/beat-bench/src/main.rs`, `crates/beat-bench/src/metrics.rs`,
-  `crates/beat-bench/src/render.rs`, `crates/beat-bench/fetch-gtzan.sh`,
-  `crates/engine/src/beatthis.rs` and this plan.
+  tracks and 0.85/0.74 on GTZAN. No audio, annotations, titles or track IDs
+  were committed. Documents changed: `Cargo.toml`, `Cargo.lock`,
+  `crates/beat-bench/Cargo.toml`, `crates/beat-bench/src/main.rs`,
+  `crates/beat-bench/src/metrics.rs`, `crates/beat-bench/src/render.rs`,
+  `crates/beat-bench/fetch-gtzan.sh` and `crates/engine/src/beatthis.rs`
+  (`refine_with_beats`). Checks: fmt, `opendj-engine` clippy, `beat-bench`
+  tests 6 passed, `opendj-engine` 730 passed / 13 ignored, rendered + GTZAN
+  benchmark above.
+
+- **Grid meter false-positive guard and rebased beat-bench check (#1775).**
+  Rebased #1775 (`2a559332`, `6bd6d23f`) onto #1794; `cb50810e` switches
+  beat-bench's `bar_beats` helper to `BeatGrid::beats_per_bar()`. `5beb3840`
+  adds the guard: inferred meters must have a plausible bar length (1.2–6.0 s)
+  and a two-period audio repeat; when clean downbeats point at 2/4 beats the
+  audio meter must be 7 or lower and score at least 0.5. Fallback is meter 4
+  with raw downbeats for phase; trusted 4/4 uses raw downbeats; and
+  `refine_with_beats` runs `barphase::settle` on the raw tracker downbeats and
+  refits with the originally measured meter so the 4/4 fallback is not lost
+  after downbeats settle. Added test coverage for half-bar downbeats, short
+  2-beat bars, weak audio meters and the fixture meters.
+
+  Against #1794's baseline, rendered Beat This! bar 1 right 12 -> 13/15 and
+  bar F1 0.80 -> 0.82 (beats 0.94, CMLt 0.90, AMLt 0.97); GTZAN Beat This!
+  bar 1 right 22 -> 25/30 and bar F1 0.71 -> 0.77 (beats 0.81, CMLt 0.73,
+  AMLt 0.93); Standard grids unchanged. No track's beat F1, bar F1, tempo,
+  CMLt or AMLt is worse: `psytrance-145`, `house-124`, `pickup-fill-126` and
+  the half-bar cases regain the baseline bar lines, with gains on
+  `halftime-140`, `classical.00000`, `classical.00002`, `jazz.00000` and
+  `reggae.00001` (classical.00002's wrong bar-1 offset changed but its bar F1
+  went 0 -> 0.48). Checks: fmt, engine clippy, `opendj-engine` 746 passed /
+  13 ignored, `beat-bench` 6 passed. The earlier local 31-track grid_check
+  table was not rerun after this guard. PR #1775 is updated on
+  `fork/grid-meter-odd` and waits on #1794 and CI before merging.
+
+- **Beat-phase guard at a half-beat standard grid (#1796).** Removed the
+  `!standard_half` gate from the high-band `bass_only` guard in
+  `beatphase::check`: a low-band off-beat rise the high band does not share is
+  a bassline note, not a kick, whether or not the standard grid agrees. Added
+  `a_standard_grid_half_a_beat_away_does_not_bypass_the_high_band_guard`.
+  `tempo-change-128-100` goes from beat F1 0.13 / bars 0.02 to 0.65 / 0.54
+  and CMLt 0.00 -> 0.50. On the tuning branch the rendered + GTZAN Beat This!
+  results match the #1775 stacked baseline on all 45 tracks (0 diffs): tests
+  rendered 0.94/0.62/0.90/0.97 and GTZAN 0.82/0.71/0.74/0.93; rerun after
+  the #1775 rebase. Commit `541230d2` is pushed to `fork/grid-tune-pickup`;
+  checks: fmt, engine clippy, `opendj-engine` 777 passed / 13 ignored, full
+  beat-bench. PR #1796 body records the merge order.
 
 - **Measured phrase period from boundary events (#1692 layer 3).**
   `phrases::period_estimate` no longer requires a measured period's phase to
@@ -311,8 +374,8 @@ the countdown as unbuilt. Both are now verified and ticked.
   `Track::beats_per_bar()` / `Track::first_bar_beat()` and shows beats/bar in
   the gallery metadata. App wiring: `beat_counter.rs`, `deck_display.rs`,
   `live_trace.rs`, `main.rs` and `browser/cues.rs`. Docs: `guide/music.md`,
-  `guide/decks.md`, `CONTRIBUTING.md`, `CLAUDE.md`. Waiting on #1775 and #1701
-  to merge.
+  `guide/decks.md`, `CONTRIBUTING.md`, `CLAUDE.md`. Waiting on #1775 (#1701
+  already merged).
 
 ## Working rules
 
