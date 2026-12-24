@@ -543,6 +543,13 @@ mod tests {
         let mut analysis = analysis::analyse(&track.audio, None);
         beatthis::refine(&mut analysis, &track.audio, None).unwrap();
         assert_eq!(analysis.grid.beats_per_bar(), 4.0);
+        let (_, bars) = grid_beats(&analysis.grid, track.audio.duration());
+        let bar_f = metrics::f_measure(&track.downbeats, &bars, TOLERANCE).unwrap();
+        assert!(bar_f > 0.9, "bars F1 {bar_f}");
+        assert_eq!(
+            bar_offset(&analysis.grid, &track.downbeats).map(|o| o.0),
+            Some(0)
+        );
     }
 
     #[test]

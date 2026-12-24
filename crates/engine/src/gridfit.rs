@@ -692,8 +692,8 @@ fn line_markers(
     markers
 }
 
-/// A Flexible grid's markers: on bar lines (beat numbers `bar` mod 4, from
-/// `start`), each where the beats around it put that bar line, with
+/// A Flexible grid's markers: on bar lines (beat numbers `bar` mod
+/// `beats_per_bar`, from `start`), each where the beats around it put that bar line, with
 /// straight lines between. A stretch grows a bar at a time while the bars
 /// in it stay within [`FLEX_TOLERANCE`] of the line from its first bar line
 /// to the one after its last bar; two bars in a row off it end the stretch

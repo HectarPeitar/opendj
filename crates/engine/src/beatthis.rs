@@ -779,6 +779,18 @@ mod tests {
         let downbeats: Vec<f64> = beats.iter().copied().step_by(2).collect();
         assert_eq!(downbeat_gap_meter(&beats, &downbeats, 96.0), Some(2.0));
         assert_eq!(usable_audio_meter(&beats, &downbeats, 96.0, 2, 1.0), None);
+        // Through the full measurement path, dense downbeats skip the trust
+        // check, the audio pattern measures two, and the grid gets four.
+        let fixture = fixtures::odd_meter(2, 96.0, 16);
+        let analysed = analyse(&fixture.audio, Some(fixture.bpm));
+        let measured = measure(
+            Some(&fixture.audio),
+            &analysed.waveform,
+            &fixture.beats,
+            &fixture.beats,
+        );
+        assert_eq!(measured.meter, 4.0);
+        assert_eq!(measured.phase_time, None);
     }
 
     #[test]
