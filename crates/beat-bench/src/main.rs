@@ -530,6 +530,22 @@ mod tests {
     }
 
     #[test]
+    fn dembow_96_keeps_four_beat_bars() {
+        if beatthis::MODELS
+            .iter()
+            .any(|(n, _)| opendj_engine::separation::model(n).is_none())
+        {
+            eprintln!("skipped: no Beat This! models in OPENDJ_MODELS");
+            return;
+        }
+        let rendered = render::render_all("dembow-96");
+        let track = &rendered[0];
+        let mut analysis = analysis::analyse(&track.audio, None);
+        beatthis::refine(&mut analysis, &track.audio, None).unwrap();
+        assert_eq!(analysis.grid.beats_per_bar(), 4.0);
+    }
+
+    #[test]
     fn written_positions_put_pickup_beats_before_bar_one() {
         let beats = [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 3.5];
         let downbeats = [1.5, 3.5];

@@ -306,10 +306,11 @@ fn meter_fits_tempo(meter: f64, bpm: f64) -> bool {
     bpm > 0.0 && (MIN_BAR_SECONDS..=MAX_BAR_SECONDS).contains(&bar)
 }
 
-/// Keeps the audio meter when its bar length is plausible and it is not an
-/// implausible 8 or higher while most clean downbeats sit two or four beats
-/// apart: a doubled four-beat bar or a meter read against the wrong grid
-/// tempo defaults back to four.
+/// Keeps the audio meter when its bar length is plausible, it is at least
+/// three beats (DJ grids read two-beat patterns such as dembow as four), and
+/// it is not an implausible 8 or higher while most clean downbeats sit two or
+/// four beats apart: a doubled four-beat bar or a meter read against the wrong
+/// grid tempo defaults back to four.
 fn usable_audio_meter(
     beats: &[f64],
     downbeats: &[f64],
@@ -319,7 +320,10 @@ fn usable_audio_meter(
 ) -> Option<usize> {
     let gap = downbeat_gap_meter(beats, downbeats, bpm);
     let suspicious = matches!(gap, Some(2.0 | 4.0));
-    if !meter_fits_tempo(meter as f64, bpm) || suspicious && (meter > 7 || score < MIN_GAP_AC) {
+    if meter < 3
+        || !meter_fits_tempo(meter as f64, bpm)
+        || suspicious && (meter > 7 || score < MIN_GAP_AC)
+    {
         None
     } else {
         Some(meter)
@@ -755,12 +759,26 @@ mod tests {
         }
         assert_eq!(downbeat_gap_meter(&beats, &half, bpm), Some(2.0));
         assert_eq!(usable_audio_meter(&beats, &half, bpm, 8, 1.0), None);
-        // A two-beat bar is too short at 120 BPM, but fits a half-time 70.
+        // A two-beat bar is too short at 120 BPM, and a measured two-beat
+        // meter always falls back to four, even at tempos where its bar would
+        // fit.
         assert_eq!(usable_audio_meter(&beats, &half, bpm, 2, 1.0), None);
-        assert_eq!(usable_audio_meter(&beats, &half, 70.0, 2, 1.0), Some(2));
+        assert_eq!(usable_audio_meter(&beats, &half, 70.0, 2, 1.0), None);
         let halves: Vec<f64> = beats.iter().step_by(2).copied().collect();
         let clean = clean_downbeats(&beats, &halves, bpm);
         assert_eq!(trusted_meter(&beats, &halves, &clean, bpm), None);
+    }
+
+    #[test]
+    fn dembow_two_beat_meter_falls_back_to_four() {
+        // Dembow-96 repeats its snare every two beats at 96 BPM, where a
+        // two-beat bar (1.25 s) passes the bar length limit. The measured
+        // audio meter of two must still leave the grid at four.
+        let period = 60.0 / 96.0;
+        let beats: Vec<f64> = (0..128).map(|k| k as f64 * period).collect();
+        let downbeats: Vec<f64> = beats.iter().copied().step_by(2).collect();
+        assert_eq!(downbeat_gap_meter(&beats, &downbeats, 96.0), Some(2.0));
+        assert_eq!(usable_audio_meter(&beats, &downbeats, 96.0, 2, 1.0), None);
     }
 
     #[test]
