@@ -136,6 +136,7 @@ mod shortcuts;
 mod shutdown;
 mod single_instance;
 mod skin_fonts;
+mod skin_frames;
 mod skin_icons;
 mod skin_picture;
 mod skins;
@@ -967,6 +968,7 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
             if let slint::winit_030::winit::event::WindowEvent::ScaleFactorChanged { .. } = event {
                 if let Some(app) = theme_app.upgrade() {
                     ui_scale::screen_changed(&app);
+                    skin_frames::scale_changed(&app);
                 }
             }
             // Back in front: a skin edited meanwhile shows.
