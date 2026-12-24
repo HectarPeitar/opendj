@@ -4,8 +4,10 @@
 //! A neural tracker hears the whole mix, so a strong part between the beats
 //! (off-beat chord stabs, a ride on the off-beat) can pull every beat half a
 //! beat late. The kick lives in the lowest band and starts with a sharp rise
-//! in its level. Where those rises come clearly more often half a beat after
-//! the tracker's beats than on them, the beats move by half a beat. When the
+//! in its level that then decays quickly. Where those rises come clearly more
+//! often half a beat after the tracker's beats than on them, the beats move by
+//! half a beat, unless a standard grid is present and the high band's rises
+//! off the beat are weaker than on it (a bassline note, not a kick). When the
 //! standard detector's grid also sits half a beat away from the tracker, a
 //! smaller margin is enough.
 //!
@@ -15,7 +17,7 @@
 use crate::beats::BeatGrid;
 use crate::track::Audio;
 
-/// Frames a second the low band is measured at.
+/// Frames a second the bands are measured at.
 const RATE: f64 = 200.0;
 /// Corner (Hz) of the low band (kick and bass).
 const LOW_HZ: f32 = 100.0;
@@ -38,7 +40,7 @@ const OFF_RATIO: f64 = 1.4;
 const OFF_RATIO_AGREED: f64 = 1.05;
 /// A low-band off-beat rise counts as a bassline note rather than a kick
 /// when the high band's rises there are less than this share of the ones on
-/// the beats, while the standard grid agrees with the beats.
+/// the beats, whenever the standard detector found a grid.
 const HIGH_SHARE: f64 = 1.0;
 /// The standard grid counts as half a beat away when the tracker's beats
 /// sit, by their median, at least this far (in beats) from its beats, and
@@ -142,14 +144,19 @@ pub fn check_with(
 /// The evidence behind a beat-phase decision.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Diagnostics {
+    /// Low-band rises on the beats and half a beat after them.
     pub on: f64,
     pub off: f64,
+    /// High-band rises on the beats and half a beat after them.
     pub high_on: f64,
     pub high_off: f64,
     /// The offbeat/onbeat ratio the decision was compared against.
     pub ratio: f64,
+    /// Whether the standard grid sits half a beat away.
     pub standard_half: bool,
+    /// Whether the offbeat low rise looks like a bassline note.
     pub bass_only: bool,
+    /// Whether the beats moved.
     pub moved: bool,
 }
 
@@ -170,18 +177,8 @@ pub fn diagnose_with(
     };
     let (low, high) = band_rises(audio, params);
     let half = period / 2.0;
-    let (on, off) = beats.iter().fold((0.0, 0.0), |(on, off), &b| {
-        (
-            on + rise_at(&low, b, params),
-            off + rise_at(&low, b + half, params),
-        )
-    });
-    let (high_on, high_off) = beats.iter().fold((0.0, 0.0), |(on, off), &b| {
-        (
-            on + rise_at(&high, b, params),
-            off + rise_at(&high, b + half, params),
-        )
-    });
+    let (on, off) = on_off(&low, beats, half, params);
+    let (high_on, high_off) = on_off(&high, beats, half, params);
     let standard_half = standard.is_some_and(|g| half_away(g, beats, params));
     let ratio = if standard_half {
         params.off_ratio_agreed
@@ -301,6 +298,16 @@ impl LowPass {
     }
 }
 
+/// Sums the strongest rises on the beats and half a beat after them.
+fn on_off(rise: &[f32], beats: &[f64], half: f64, params: &Params) -> (f64, f64) {
+    beats.iter().fold((0.0, 0.0), |(on, off), &b| {
+        (
+            on + rise_at(rise, b, params),
+            off + rise_at(rise, b + half, params),
+        )
+    })
+}
+
 /// How sharply the low and high bands' levels rise, [`RATE`] frames a
 /// second. A low-band rise only counts when the level then falls: a kick
 /// decays quickly, a bass note stays up.
@@ -354,8 +361,9 @@ fn band_rises(audio: &Audio, params: &Params) -> (Vec<f32>, Vec<f32>) {
 
 /// The strongest band rise within [`NEAR`] of `t`.
 fn rise_at(rise: &[f32], t: f64, params: &Params) -> f64 {
-    let lo = ((t - params.near) * params.rate).floor().max(0.0) as usize;
-    let hi = (((t + params.near) * params.rate).ceil().max(0.0) as usize).min(rise.len());
+    let rate = params.rate.max(1.0);
+    let lo = ((t - params.near) * rate).floor().max(0.0) as usize;
+    let hi = (((t + params.near) * rate).ceil().max(0.0) as usize).min(rise.len());
     rise[lo.min(hi)..hi]
         .iter()
         .fold(0f32, |m, &r| m.max(r))
@@ -495,10 +503,19 @@ mod tests {
 
     #[test]
     fn a_standard_grid_agreeing_with_the_beats_blocks_a_high_less_rise() {
-        let audio = off_beat_stabs();
+        let audio = kick_with_offbeat_bass_and_hat();
         let (mut beats, mut downbeats) = grid(0.0);
         let before = beats.clone();
         let standard = BeatGrid::constant(120.0, 0.0);
+        let d = diagnose(&audio, Some(&standard), &beats);
+        assert!(d.off > d.ratio * d.on, "low off {} on {}", d.off, d.on);
+        assert!(
+            d.high_off < d.high_on,
+            "high off {} on {}",
+            d.high_off,
+            d.high_on
+        );
+        assert!(d.bass_only, "high off {} on {}", d.high_off, d.high_on);
         assert!(!check(&audio, Some(&standard), &mut beats, &mut downbeats));
         assert_eq!(beats, before);
     }
