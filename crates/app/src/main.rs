@@ -91,6 +91,7 @@ mod list_picker;
 mod list_text;
 mod live_trace;
 mod lookup;
+mod lost_release;
 mod lrclib;
 #[cfg(target_os = "macos")]
 mod mac_menu;
@@ -958,11 +959,13 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
         let theme_app = app.as_weak();
         // Control-click opens right-click menus on a Mac.
         let mut control_click = secondary_click::ControlClick::default();
+        let mut lost_release = lost_release::LostRelease::new(&app);
         app.window().on_winit_window_event(move |window, event| {
             file_drop.window_event(window, event);
             if control_click.window_event(window, event) == EventResult::PreventDefault {
                 return EventResult::PreventDefault;
             }
+            lost_release.window_event(window, event);
             // Moved to a screen with another scale: the interface scale
             // goes back on top of it.
             if let slint::winit_030::winit::event::WindowEvent::ScaleFactorChanged { .. } = event {
