@@ -17,14 +17,12 @@
 //! build.
 
 // The desktop's beat and phrase counter, shared as it is.
-#[allow(dead_code)]
 pub(crate) use opendj_app_core::beat_counter;
 // The desktop's Automix, shared as it is: it mixes decks A and B through
 // the crossfader, from the tablet's own list (see `Queue`).
 #[allow(dead_code)]
 #[path = "../../app/src/automix.rs"]
 mod automix;
-#[allow(dead_code)]
 pub(crate) use opendj_app_core::automix_phrases;
 mod cues;
 mod folder;
