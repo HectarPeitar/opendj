@@ -396,10 +396,7 @@ impl Decks {
             memory: crate::deck_memory::get(deck, t.id),
             slip: Some(h.slip_position.get()).filter(|&s| s >= 0.0),
             gain: wave_look::gain_scale(h.pregain.get()),
-            phrases: phrases
-                .into_iter()
-                .map(|(start, kind)| (start, waveform_kind(kind)))
-                .collect(),
+            phrases: waveform_phrases(&phrases),
             tempos: Vec::new(),
             keys: Vec::new(),
         }
@@ -470,6 +467,14 @@ fn waveform_kind(kind: PhraseKind) -> WaveformPhraseKind {
         PhraseKind::Chorus => WaveformPhraseKind::Chorus,
         PhraseKind::Verse => WaveformPhraseKind::Verse,
     }
+}
+
+/// Phrases with their kinds as the waveform shader draws them.
+fn waveform_phrases(phrases: &[(f64, PhraseKind)]) -> Vec<(f64, WaveformPhraseKind)> {
+    phrases
+        .iter()
+        .map(|&(start, kind)| (start, waveform_kind(kind)))
+        .collect()
 }
 
 /// A track's tempo labels: where each is and its tempo (see
@@ -576,11 +581,7 @@ impl Gpu {
         });
         let phrases = match lead {
             Some((t, l, seconds)) if flags => {
-                let found: Vec<_> = self
-                    .phrases(l, t)
-                    .into_iter()
-                    .map(|(start, kind)| (start, waveform_kind(kind)))
-                    .collect();
+                let found = waveform_phrases(&self.phrases(l, t));
                 live_trace::track_phrases(t, seconds, lead_speed(l), w.play_seconds, &found)
             }
             _ => Vec::new(),
@@ -859,10 +860,7 @@ impl Gpu {
             };
             self.beat_count(app, d, track, play_seconds, speed != 0.0, &phrases, phase);
             let flags = if show_flags {
-                phrases
-                    .iter()
-                    .map(|&(start, kind)| (start, waveform_kind(kind)))
-                    .collect()
+                waveform_phrases(&phrases)
             } else {
                 Vec::new()
             };
