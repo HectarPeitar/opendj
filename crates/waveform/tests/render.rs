@@ -249,65 +249,6 @@ fn draws_beat_grid() {
     );
 }
 
-/// A grid starting after a pickup draws no beats or bars before its start.
-#[test]
-fn clips_grid_before_a_pickup_start() {
-    let Some((device, queue)) = gpu() else {
-        eprintln!("no GPU adapter; skipping");
-        return;
-    };
-    let renderer = WaveformRenderer::new(&device, &queue);
-    let track = Arc::new(GpuTrack::new(
-        &device,
-        &queue,
-        &renderer,
-        1,
-        &levels(vec![[0; 8]; 200_000]),
-        1000.0,
-    ));
-    let (w, h) = (640u32, 32u32);
-    let mut view = WaveformView::new(&device, Mode::Scrolling, w, h);
-    view.set_track(&device, &renderer, Some(&track));
-    let mut render = |clip: f64| {
-        let mut grid = steady_grid(120.0, 40.0);
-        grid[0].as_mut().unwrap().clip = clip;
-        let frame = Frame {
-            play_seconds: 40.25,
-            visible_seconds: 8.0,
-            duration: 200.0,
-            first_bar_beat: 0.0,
-            grid,
-            cue: None,
-            loop_range: None,
-            loop_marking: None,
-            hotcues: [None; 16],
-            memory: Vec::new(),
-            slip: None,
-            gain: 1.0,
-            tempos: Vec::new(),
-            keys: Vec::new(),
-            phrases: Vec::new(),
-        };
-        view.render(&device, &queue, &renderer, Some(&frame), 1.0);
-        let data = read_back(&device, &queue, &view);
-        let row = &data[(w * 4 * 2) as usize..(w * 4 * 3) as usize];
-        (0..w as usize)
-            .filter(|&x| row[x * 4] > 110 && row[x * 4 + 2] < 80)
-            .map(|x| x as u32)
-            .collect::<Vec<_>>()
-    };
-    let without = render(0.0);
-    assert!(
-        without.iter().any(|&x| x < 250),
-        "bars before the pickup drawn without a clip: {without:?}"
-    );
-    let clipped = render(40.0);
-    assert!(
-        clipped.iter().all(|&x| x >= 250),
-        "bars before the pickup still drawn: {clipped:?}"
-    );
-}
-
 /// Zoomed right out, a drifting grid's sections past the first four still
 /// draw at their own tempo: the view holds every section in it.
 #[test]
@@ -336,7 +277,6 @@ fn draws_every_tempo_section_in_a_wide_view() {
                 seconds: 8.0 * k as f64,
                 bpm: if k < 4 { 120.0 } else { late },
                 beat: 16.0 * k as f64,
-                clip: 0.0,
             });
         }
         let frame = Frame {
