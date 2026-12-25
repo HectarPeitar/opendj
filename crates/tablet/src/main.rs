@@ -307,7 +307,7 @@ fn beat_count(
     track: &Track,
     seconds: f64,
     playing: bool,
-    phrases: &[(f64, opendj_waveform::PhraseKind)],
+    phrases: &[(f64, opendj_engine::phrases::PhraseKind)],
 ) -> BeatCount {
     let Some(c) = beat_counter::count(track, seconds, phrases) else {
         return BeatCount::default();
@@ -420,7 +420,7 @@ fn bind_controls(window: &AppWindow, registry: Arc<ControlRegistry>) -> impl Fn(
 }
 
 /// A track's phrases, earliest first, as the beat counter takes them.
-type Phrases = Vec<(f64, opendj_waveform::PhraseKind)>;
+type Phrases = Vec<(f64, opendj_engine::phrases::PhraseKind)>;
 
 /// The built-in effects, then the plugin ones, for the FX panel and the
 /// Pad FX pads: their names by `loaded_effect`, each one's second knob named, and the picker's

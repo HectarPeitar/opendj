@@ -12,9 +12,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use opendj_control::{ControlHandle, ControlRegistry};
+use opendj_engine::phrases::PhraseKind;
 use opendj_engine::{LoadedTracks, Track, VisualPositions, NUM_DECKS};
 use opendj_osc::{OscMessage, OscType};
-use opendj_waveform::PhraseKind;
 
 use crate::beat_counter;
 

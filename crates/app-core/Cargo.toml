@@ -9,4 +9,3 @@ publish = false
 [dependencies]
 # Without Whisper: the tablet pulls the engine in through this crate too.
 opendj-engine = { path = "../engine", default-features = false }
-opendj-waveform = { path = "../waveform" }

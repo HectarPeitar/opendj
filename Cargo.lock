@@ -8355,7 +8355,6 @@ name = "opendj-app-core"
 version = "0.9.9-dev"
 dependencies = [
  "opendj-engine",
- "opendj-waveform",
 ]
 
 [[package]]
@@ -8714,7 +8713,6 @@ dependencies = [
  "opendj-i18n",
  "opendj-library",
  "opendj-plugin-host",
- "opendj-waveform",
  "serde",
  "serde_json",
  "sha2 0.11.3",
