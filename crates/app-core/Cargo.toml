@@ -1,0 +1,11 @@
+[package]
+name = "opendj-app-core"
+description = "Pure app logic: Automix phrase plans and deck beat counts, kept UI-free"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+opendj-engine = { path = "../engine", default-features = false }
+opendj-waveform = { path = "../waveform" }
