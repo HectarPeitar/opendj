@@ -95,9 +95,15 @@ fn grid_sections(t: &Track, from: f64, to: f64) -> [Option<GridSection>; GRID_SE
     if t.grid.is_empty() {
         steady_grid(t.bpm, t.first_beat)
     } else {
-        t.grid
-            .sections_in::<GRID_SECTIONS>(from, to)
-            .map(|s| s.map(|(seconds, bpm, beat)| GridSection { seconds, bpm, beat }))
+        let clip = t.grid.start().unwrap_or(0.0);
+        t.grid.sections_in::<GRID_SECTIONS>(from, to).map(|s| {
+            s.map(|(seconds, bpm, beat)| GridSection {
+                seconds,
+                bpm,
+                beat,
+                clip: if beat == 0.0 { clip } else { 0.0 },
+            })
+        })
     }
 }
 
