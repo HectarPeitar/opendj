@@ -29,8 +29,7 @@ use opendj_library::Library;
 use opendj_plugins::source::{QueryKind, SourceQuery};
 use opendj_waveform::{
     steady_grid, wgpu, Extras, Frame, GpuTrack, GridSection, KeyLabel, LiveLook, Mode, Palette,
-    PhraseKind, ScopeBackdrop, TempoLabel, WaveformRenderer, WaveformView, GRID_SECTIONS,
-    MAX_TEMPOS,
+    ScopeBackdrop, TempoLabel, WaveformRenderer, WaveformView, GRID_SECTIONS, MAX_TEMPOS,
 };
 use slint::{ComponentHandle, Model, ModelNotify, ModelRc, ModelTracker, SharedString, VecModel};
 use smooth::{FrameStats, FrameTimer, SmoothClock};
