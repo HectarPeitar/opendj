@@ -45,7 +45,7 @@ This setup is optional. On Linux, `mold` or `lld` can also speed up linking by a
 The generated Slint UI still needs about 16.5 GB when compiling the app or its tests. On a smaller machine, use `cargo check -p <crate>` for other crates; to reduce the generated UI's memory while checking the app locally, force no debug info and no incremental cache:
 
 ```sh
-CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_PACKAGE_OPENDJ_UI_DEBUG=0 cargo check -p opendj -j1
+CARGO_INCREMENTAL=0 cargo --config 'profile.dev.package.opendj-ui.debug=0' check -p opendj -j1
 ```
 
 The app's tests still need enough RAM or swap.
