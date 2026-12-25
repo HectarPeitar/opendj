@@ -464,6 +464,7 @@ msgid "No effect"
 msgstr "Sin efecto"
 
 #: crates/app/ui/deck_groove.slint
+#: crates/app/ui/session.slint
 msgid "New track"
 msgstr "Nueva pista"
 
@@ -4849,6 +4850,10 @@ msgid "Stop all"
 msgstr "Detener todo"
 
 #: crates/app/ui/session.slint
+msgid "New MIDI track"
+msgstr "Nueva pista MIDI"
+
+#: crates/app/ui/session.slint
 msgctxt "menu"
 msgid "Cut"
 msgstr "Cortar"
@@ -5170,8 +5175,6 @@ msgid "Tile"
 msgstr "Mosaico"
 
 #: crates/app/ui/skins.slint
-#: crates/app/ui/wave_height.slint
-#: crates/app/src/prefs/pages.rs
 msgid "Center"
 msgstr "Centrar"
 
@@ -5881,6 +5884,12 @@ msgstr "Dividido"
 #: crates/app/ui/wave_height.slint
 msgid "NEEDLE"
 msgstr "AGUJA"
+
+#: crates/app/ui/wave_height.slint
+#: crates/app/src/prefs/pages.rs
+msgctxt "needle"
+msgid "Center"
+msgstr "Centro"
 
 #: crates/app/ui/wave_height.slint
 #: crates/app/src/prefs/pages.rs
