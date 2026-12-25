@@ -372,6 +372,7 @@ mod tests {
 
     #[test]
     fn stored_phrases_use_engine_phrase_kinds() {
+        use opendj_engine::phrases::PhraseKind as EnginePhraseKind;
         use opendj_engine::track::{Marker, MarkerKind};
         let mut t = track(0.0);
         t.info.markers = vec![
@@ -392,12 +393,12 @@ mod tests {
                 detected: true,
             },
         ];
-        let found: Vec<(f64, opendj_engine::phrases::PhraseKind)> = track_phrases(&t);
+        let found: Vec<(f64, EnginePhraseKind)> = track_phrases(&t);
         assert_eq!(
             found,
             vec![
-                (0.0, opendj_engine::phrases::PhraseKind::Intro),
-                (8.0, opendj_engine::phrases::PhraseKind::Breakdown),
+                (0.0, EnginePhraseKind::Intro),
+                (8.0, EnginePhraseKind::Breakdown),
             ]
         );
     }
