@@ -44,10 +44,10 @@ While `CARGO_INCREMENTAL=0` is set, the `fast` profile builds without incrementa
 
 On Linux, `mold` or `lld` can also speed up linking by adding `-C link-arg=-fuse-ld=mold` (or `lld`) to `RUSTFLAGS`; install them from your distribution. They are Linux-only; macOS and Windows use their platform linkers.
 
-The generated Slint UI still needs about 16.5 GB when compiling the app or its tests. On a smaller machine, use `cargo check -p <crate>` for other crates; to reduce the generated UI's memory while checking the app locally, force no debug info and no incremental cache:
+The generated Slint UI still needs about 16.5 GB when compiling the app or its tests. On a smaller machine, use `cargo check -p <crate>` for other crates; check the app one job at a time:
 
 ```sh
-CARGO_INCREMENTAL=0 cargo --config 'profile.dev.package.opendj-ui.debug=0' check -p opendj -j1
+cargo check -p opendj -j1
 ```
 
 The app's tests still need enough RAM or swap.
