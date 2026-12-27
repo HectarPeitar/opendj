@@ -18,6 +18,9 @@ pub use opendj_app_core::automix::{
 use crate::automix_phrases::Start;
 use crate::AppWindow;
 
+/// Tablet Automix wrapper: settings-backed setters (`set_length`, `set_style`,
+/// `set_repeat`) save through the tablet settings store; other methods pass
+/// through to the core state machine.
 pub struct AutoMix(core::AutoMix);
 
 impl Deref for AutoMix {
@@ -113,6 +116,8 @@ impl AutoMix {
     }
 }
 
+/// Words for a core status. Keep in sync with `crates/app/src/automix.rs`
+/// (the translation extraction source).
 fn format_status(status: &Status) -> String {
     match status {
         Status::Off(Note::None) | Status::None => String::new(),
@@ -147,5 +152,84 @@ fn format_status(status: &Status) -> String {
             ),
             WaitHow::NoPhrases => tr!("Mixing into {} (16 bars: no phrases) in {}", title, left),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::format_status;
+    use crate::automix_phrases::Start;
+    use opendj_app_core::automix::{Note, Status, WaitHow};
+
+    fn waiting(how: WaitHow) -> Status {
+        Status::Waiting {
+            title: "Next".into(),
+            left: "0:10".into(),
+            how,
+        }
+    }
+
+    #[test]
+    fn status_lines_keep_their_english() {
+        assert_eq!(format_status(&Status::None), "");
+        assert_eq!(format_status(&Status::Off(Note::None)), "");
+        assert_eq!(
+            format_status(&Status::Off(Note::NeedsMixer)),
+            "Automix needs openDJ's mixer: set Mixer to openDJ in Settings › Mixer."
+        );
+        assert_eq!(
+            format_status(&Status::Off(Note::AddTracks)),
+            "Add tracks to the Automix list first."
+        );
+        assert_eq!(
+            format_status(&Status::Off(Note::DeckPaused)),
+            "Stopped: the deck was paused."
+        );
+        assert_eq!(
+            format_status(&Status::Off(Note::ListFinished)),
+            "The Automix list has finished."
+        );
+        assert_eq!(format_status(&Status::Starting), "Starting…");
+        assert_eq!(
+            format_status(&Status::LoadingNext),
+            "Loading the next track…"
+        );
+        assert_eq!(
+            format_status(&Status::LastTrack),
+            "Last track. Add more to keep going."
+        );
+        assert_eq!(
+            format_status(&Status::MixingInto("Next".into())),
+            "Mixing into Next"
+        );
+        for (how, line) in [
+            (WaitHow::Plain, "Mixing into Next in 0:10"),
+            (
+                WaitHow::Start(Start::Outro),
+                "Mixing into Next at the outro in 0:10",
+            ),
+            (
+                WaitHow::Start(Start::Phrase),
+                "Mixing into Next on a phrase in 0:10",
+            ),
+            (
+                WaitHow::Start(Start::Imported),
+                "Mixing into Next at its mix point in 0:10",
+            ),
+            (
+                WaitHow::Start(Start::Paired),
+                "Mixing into Next as you mixed it before in 0:10",
+            ),
+            (
+                WaitHow::NoMatch,
+                "Mixing into Next (15 s: tempos too far apart) in 0:10",
+            ),
+            (
+                WaitHow::NoPhrases,
+                "Mixing into Next (16 bars: no phrases) in 0:10",
+            ),
+        ] {
+            assert_eq!(format_status(&waiting(how)), line);
+        }
     }
 }
