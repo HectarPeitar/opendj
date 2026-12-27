@@ -167,7 +167,7 @@ mod ui_scale;
 mod update;
 mod usage;
 mod vinyl;
-mod vocal_pass;
+pub(crate) use opendj_app_core::vocal_pass;
 mod wall_clock;
 mod wave_lead_in;
 mod wave_look;
@@ -1109,9 +1109,12 @@ fn run(graphics: Rc<graphics::Choice>) -> Result<(), Box<dyn std::error::Error>>
         wave_lead_in::load();
         wave_look::install(&app);
         let app_weak = app.as_weak();
-        vocal_pass::start(move || {
-            let _ = app_weak.upgrade_in_event_loop(|app| app.window().request_redraw());
-        });
+        vocal_pass::start(
+            move || {
+                let _ = app_weak.upgrade_in_event_loop(|app| app.window().request_redraw());
+            },
+            crate::wave_look::show_vocals,
+        );
         let app_weak = app.as_weak();
         stem_levels::start(move || {
             let _ = app_weak.upgrade_in_event_loop(|app| app.window().request_redraw());
