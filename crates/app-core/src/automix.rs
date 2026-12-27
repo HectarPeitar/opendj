@@ -484,13 +484,8 @@ impl AutoMix {
 
     /// Picks the panel's mix length. Picking one while an album plays
     /// ends the album's gapless play, so the length picked is the one used.
-    /// Returns whether `i` is a length.
+    /// Returns whether `i` is a length; the UI saves accepted picks.
     pub fn set_length(&mut self, i: usize) -> bool {
-        self.pick_length(i)
-    }
-
-    /// [`Self::set_length`] without saving it; whether `i` is a length.
-    fn pick_length(&mut self, i: usize) -> bool {
         if i < LENGTHS.len() {
             self.album = false;
             self.length = i;
@@ -1689,7 +1684,7 @@ mod tests {
         r.run(2.0);
         assert_eq!(r.automix.shown_length(), 0);
         // Picking 12 s on the panel shows and uses it.
-        r.automix.pick_length(1);
+        r.automix.set_length(1);
         assert_eq!(r.automix.shown_length(), 1);
         assert_eq!(r.automix.mix_length(), LENGTHS[1]);
         assert!(

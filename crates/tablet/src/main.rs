@@ -5,7 +5,7 @@
 //! loop rolls, the loop unit, the tempo fader with key lock and SYNC), the
 //! tracks in one folder, a crossfader and waveforms, in the desktop app's
 //! look; hot cues are kept between launches. Under the decks, panels for
-//! the desktop's mixer, the effects, stems and the desktop's Automix. And, for now, two
+//! the desktop's mixer, the effects, stems and Automix. And, for now, two
 //! controllers: the Pioneer DDJ-FLX4 and the Allen & Heath Xone:K2 (see
 //! `controllers.txt`), whose browse knobs and LOAD buttons pick and load
 //! tracks. Audio plugins (AUv3 on iPadOS) in the FX slots and on a Synth
