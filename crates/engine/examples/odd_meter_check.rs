@@ -9,8 +9,9 @@
 //! distance from it, the downbeat phase counts across the inferred bar and
 //! the share on its busiest beat, how many downbeats there are per beat,
 //! near-identical duplicate downbeats, whether the grid is unsure, and the
-//! measured phrase period. Files are named by their file stem only; tags,
-//! titles and IDs are not read, so neutral symlinks keep a check anonymous.
+//! measured phrase period, confidence, candidates, grid and phase. Files are
+//! named by their file stem only; tags, titles and IDs are not read, so
+//! neutral symlinks keep a check anonymous.
 
 use std::path::Path;
 use std::sync::Arc;
@@ -39,12 +40,14 @@ fn main() {
         );
         std::process::exit(2);
     }
-    for fixture in fixtures::all().into_iter().filter(|_| run_fixtures) {
-        report(
-            &format!("fixture {}", fixture.name),
-            Some(fixture.meter),
-            &fixture.audio,
-        );
+    if run_fixtures {
+        for fixture in fixtures::all() {
+            report(
+                &format!("fixture {}", fixture.name),
+                Some(fixture.meter),
+                &fixture.audio,
+            );
+        }
     }
     for (path, expected) in files {
         let path = Path::new(&path);
@@ -90,7 +93,40 @@ fn report(label: &str, expected: Option<usize>, audio: &Audio) {
         info: Default::default(),
     };
     t.set_grid(a.grid);
-    let period = phrases::bar_features(&t).and_then(|f| phrases::phrase_period(&f));
+    let features = phrases::bar_features(&t);
+    let estimate = features.as_ref().map(phrases::period_estimate);
+    let phrase_grid = features
+        .as_ref()
+        .map(|f| phrases::phrase_grid(f, &phrases::Params::default()));
+    let period = estimate.as_ref().map_or_else(
+        || "none (8/16 fallback)".to_string(),
+        |e| {
+            e.period.map_or_else(
+                || "none (8/16 fallback)".to_string(),
+                |p| format!("{p} bars"),
+            )
+        },
+    );
+    let confidence = estimate.as_ref().map_or(0.0, |e| e.confidence);
+    let candidates = estimate.as_ref().map_or_else(
+        || "none".to_string(),
+        |e| {
+            if e.candidates.is_empty() {
+                "none".to_string()
+            } else {
+                e.candidates
+                    .iter()
+                    .take(4)
+                    .map(|c| format!("{} ({:.2})", c.period, c.score))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            }
+        },
+    );
+    let grid = phrase_grid.map_or_else(
+        || "-".to_string(),
+        |(grid, phase)| format!("{grid}-bar phase {phase}"),
+    );
     let phase = d
         .downbeat_phase
         .iter()
@@ -100,7 +136,8 @@ fn report(label: &str, expected: Option<usize>, audio: &Audio) {
     println!(
         "{label}  expected={}  inferred={:.0} beats/bar  on-grid={:.0}%  beat-offset={:.0} ms  \
          downbeat-phase=[{phase}] on beats 1..{:.0} ({:.0}% on one)  downbeats/beat={:.0}%  \
-         duplicates={}  unsure={}  phrase-period={}",
+         duplicates={}  unsure={}  phrase-period={period}; confidence {confidence:.2}; \
+         candidates: {candidates}; phrase-grid={grid}",
         expected.map_or_else(|| "-".to_string(), |m| m.to_string()),
         d.beats_per_bar,
         100.0 * d.on_grid,
@@ -110,9 +147,5 @@ fn report(label: &str, expected: Option<usize>, audio: &Audio) {
         100.0 * d.downbeats_per_beat,
         d.duplicate_downbeats,
         a.grid_unsure,
-        period.map_or_else(
-            || "none (8/16 fallback)".to_string(),
-            |p| format!("{p} bars")
-        ),
     );
 }

@@ -85,7 +85,8 @@ pub struct Phrase {
     pub energy: u8,
 }
 
-/// Shortest and longest section in bars, apart from the first and last.
+/// Longest section in bars, and shortest middle section when the phase is
+/// pinned (estimated-phase cuts may use 4-bar middle sections).
 const MIN_BARS: usize = 8;
 const MAX_BARS: usize = 32;
 /// The first and last section can be this short.
@@ -111,6 +112,9 @@ const NOT_EIGHT: f32 = 0.4;
 /// how big that change must be (in normalised bass level).
 const SNAP_BARS: usize = 4;
 const SNAP_JUMP: f32 = 0.2;
+/// A trailing Outro longer than this many bars needs quiet, wind-down
+/// sections as evidence; length alone does not make one.
+const LONG_OUTRO_BARS: usize = 64;
 /// The kick comes in (or drops out) with the bass when the side with drums
 /// has at least this much more kick (normalised, see [`kick`]), and this
 /// many times as much: a build's light drums count, next to a silent intro.
@@ -842,13 +846,14 @@ fn segment(
 }
 
 /// Moves each cut to where the bass actually comes in or drops out, up to
-/// `SNAP_BARS` either way and only by whole `period` phrases: the fit above
-/// prefers whole 8- and 16-bar sections, so a kick entering on its own a
-/// few bars early would otherwise end up inside the intro. The bass crosses
-/// halfway between the levels on either side; the earliest crossing in
-/// reach wins. Where the kick (`kicks`, see [`kick`]) changes too, it must
-/// cross with the bass, so a bassline or riser swelling in a bar or two
-/// before the drums doesn't pull the cut early.
+/// `SNAP_BARS` or one whole `period` either way (whichever is longer), and
+/// only by whole `period` phrases: the fit above prefers whole 8- and
+/// 16-bar sections, so a kick entering on its own a few bars early would
+/// otherwise end up inside the intro. The bass crosses halfway between the
+/// levels on either side; the earliest crossing in reach wins. Where the
+/// kick (`kicks`, see [`kick`]) changes too, it must cross with the bass,
+/// so a bassline or riser swelling in a bar or two before the drums doesn't
+/// pull the cut early.
 fn refine(
     levels: &[[f32; 3]],
     kicks: &[f32],
@@ -897,8 +902,9 @@ fn refine(
         } else {
             min_middle
         };
-        let lo = c.saturating_sub(SNAP_BARS).max(a + min_left);
-        let hi = (c + SNAP_BARS).min(b.saturating_sub(min_right));
+        let reach = SNAP_BARS.max(grid);
+        let lo = c.saturating_sub(reach).max(a + min_left);
+        let hi = (c + reach).min(b.saturating_sub(min_right));
         // A crossing: a bar on the old side of halfway, then two on the new.
         let crosses = |x: usize| {
             let next = [levels[x][0], levels[(x + 1).min(n - 1)][0]];
@@ -973,15 +979,33 @@ fn classify(levels: &[[f32; 3]], cuts: &[usize], repeats: &[Vec<bool>]) -> Vec<P
         .collect();
     // The outro is the last section and whatever quieter ones lead into it
     // after the last strong section, drop or chorus: a full groove after
-    // the last drop is not yet the outro.
+    // the last drop is not yet the outro. A very long trailing outro needs
+    // quiet, wind-down sections as evidence; ordinary sections after the
+    // last strong part are not all called outro just because they end it.
     let last_strong = (0..cuts.len()).rposition(|s| drop[s] || chorus[s]);
-    (0..cuts.len())
+    let strong_next = |s: usize| drop.get(s + 1) == Some(&true) || chorus.get(s + 1) == Some(&true);
+    let plain = |s: usize| -> PhraseKind {
+        if drop[s] {
+            PhraseKind::Drop
+        } else if s == 0 {
+            PhraseKind::Intro
+        } else if chorus[s] || chorus_again[s] {
+            PhraseKind::Chorus
+        } else if verse[s] && last_strong.is_none_or(|l| s < l) {
+            PhraseKind::Verse
+        } else if first_drop.is_none_or(|f| s < f)
+            || strong_next(s) && rising(levels, cuts[s], ends[s])
+        {
+            // A lift into the first drop, or one that climbs into the next.
+            PhraseKind::Build
+        } else {
+            PhraseKind::Breakdown
+        }
+    };
+    let mut kinds: Vec<PhraseKind> = (0..cuts.len())
         .map(|s| {
-            let strong_next = drop.get(s + 1) == Some(&true) || chorus.get(s + 1) == Some(&true);
-            if drop[s] {
-                PhraseKind::Drop
-            } else if s == 0 {
-                PhraseKind::Intro
+            if drop[s] || s == 0 {
+                plain(s)
             } else if s + 1 == cuts.len() {
                 // The last section, short of a drop, is the outro even with
                 // the groove still running.
@@ -992,16 +1016,29 @@ fn classify(levels: &[[f32; 3]], cuts: &[usize], repeats: &[Vec<bool>]) -> Vec<P
                 PhraseKind::Verse
             } else if last_strong.is_some_and(|l| s > l) {
                 PhraseKind::Outro
-            } else if first_drop.is_none_or(|f| s < f)
-                || strong_next && rising(levels, cuts[s], ends[s])
-            {
-                // A lift into the first drop, or one that climbs into the next.
-                PhraseKind::Build
             } else {
-                PhraseKind::Breakdown
+                plain(s)
             }
         })
-        .collect()
+        .collect();
+    let mut outro_start = kinds.len();
+    while outro_start > 0 && kinds[outro_start - 1] == PhraseKind::Outro {
+        outro_start -= 1;
+    }
+    if outro_start < kinds.len() && n - cuts[outro_start] > LONG_OUTRO_BARS {
+        let quiet = |s: usize| {
+            means[s][0] < VERSE_LOW_SHARE * top_low
+                && level(means[s]) < VERSE_LEVEL_SHARE * top_level
+        };
+        let mut start = kinds.len();
+        while start > outro_start && quiet(start - 1) {
+            start -= 1;
+        }
+        for (s, kind) in kinds.iter_mut().enumerate().take(start).skip(outro_start) {
+            *kind = plain(s);
+        }
+    }
+    kinds
 }
 
 /// Whether the level climbs through bars `a..b`: its last quarter is
@@ -1022,7 +1059,7 @@ pub fn harmony_novelty(f: &BarFeatures) -> Vec<f32> {
 
 /// Candidate phrase periods are whole bars, from 4 to 32, with at least
 /// three repeats in the track; the smallest strong period wins a near tie
-/// over its multiples (4 over 8 over 16).
+/// among the candidates (4 over 8 over 16).
 const PERIOD_SCORE: f32 = 0.35;
 const PERIOD_NEAR: f32 = 0.98;
 /// Strong changes needed on one place in the period before it counts.
@@ -1174,16 +1211,6 @@ pub fn period_estimate(f: &BarFeatures) -> PeriodEstimate {
 /// the 8/16-bar prior applies.
 pub fn phrase_period(f: &BarFeatures) -> Option<usize> {
     period_estimate(f).period
-}
-
-/// Alias for [`phrase_period`].
-pub fn measure_period(f: &BarFeatures) -> Option<usize> {
-    phrase_period(f)
-}
-
-/// Alias for [`phrase_period`].
-pub fn estimate_period(f: &BarFeatures) -> Option<usize> {
-    phrase_period(f)
 }
 
 #[cfg(test)]
@@ -1955,6 +1982,45 @@ mod tests {
             true,
         );
         assert_eq!(cuts, [0, 10, 24]);
+    }
+
+    #[test]
+    fn snapping_moves_by_a_measured_period_longer_than_four() {
+        // The bass enters at bar 8 and the fit's cut is at 16: snapping
+        // moves it one whole 8-bar period early.
+        let mut levels = vec![[0.1, 0.4, 0.4]; 8];
+        levels.extend(vec![[1.0, 1.0, 1.0]; 32]);
+        let cuts = refine(
+            &levels,
+            &vec![0.0; levels.len()],
+            &[0, 16, 40],
+            Some(8),
+            true,
+        );
+        assert_eq!(cuts, [0, 8, 40]);
+    }
+
+    #[test]
+    fn a_long_outro_needs_wind_down_evidence() {
+        // Five ordinary 16-bar sections after the drop make an 80-bar tail:
+        // without a quiet wind-down they are not called an outro.
+        let mut levels = vec![[0.3, 0.4, 0.4]; 16];
+        levels.extend(vec![[1.0, 1.0, 1.0]; 16]);
+        levels.extend(vec![[0.5, 0.65, 0.65]; 80]);
+        let cuts = [0, 16, 32, 48, 64, 80, 96];
+        use PhraseKind::*;
+        assert_eq!(
+            classify(&levels, &cuts, &none(cuts.len())),
+            [Intro, Drop, Breakdown, Breakdown, Breakdown, Breakdown, Breakdown]
+        );
+        // The same length of quiet wind-down is kept as a long outro.
+        let mut levels = vec![[0.3, 0.4, 0.4]; 16];
+        levels.extend(vec![[1.0, 1.0, 1.0]; 16]);
+        levels.extend(vec![[0.15, 0.2, 0.2]; 80]);
+        assert_eq!(
+            classify(&levels, &cuts, &none(cuts.len())),
+            [Intro, Drop, Outro, Outro, Outro, Outro, Outro]
+        );
     }
 
     #[test]

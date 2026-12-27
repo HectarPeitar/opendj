@@ -5,8 +5,9 @@
 //! its meter, so two renders of the same fixture are identical. A kick plays
 //! on every beat, stronger on the downbeat, with a snare pattern in the full
 //! sections and no off-beat hats that a beat tracker might follow instead;
-//! a bass and pad follow a root that changes every eight bars, so sections,
-//! beats and downbeats are all known in advance.
+//! a bass and pad follow a root that changes every `SECTION_BARS` bars
+//! (eight by default), so sections, beats and downbeats are all known in
+//! advance.
 
 use crate::synth::{Noise, Osc, SYNTH_RATE};
 use crate::track::Audio;
