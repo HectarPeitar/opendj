@@ -6,6 +6,7 @@
 //! need settings, plugins, network or `opendj-library` belong in a separate
 //! crate, decided when that work starts.
 
+pub mod automix;
 pub mod automix_phrases;
 pub mod beat_counter;
 pub mod vocal_pass;
