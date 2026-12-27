@@ -3,7 +3,7 @@
 //!
 //!     cargo run --release -p phrase-bench -- LIBRARY [--limit N] [--csv] [--tracks] [--both-grids]
 //!     cargo run --release -p phrase-bench -- --dir DIR [--tracks] [--both-grids] [--sweep]
-//!     cargo run --release -p phrase-bench -- --raveform RAFEVORM --dir AUDIO_DIR [--limit N] [--tracks] [--both-grids]
+//!     cargo run --release -p phrase-bench -- --raveform RAVEFORM --dir AUDIO_DIR [--limit N] [--tracks] [--both-grids]
 //!
 //! LIBRARY is openDJ's `library.sqlite` (on macOS in
 //! `~/Library/Application Support/openDJ`): every track there with phrases
@@ -42,8 +42,8 @@
 //! folder or its parent, and local audio files in `--dir` are matched by the
 //! Raveform track ID in their filename. Raveform labels map to the bench
 //! families and section starts are counted in bars on its annotated beats
-//! and downbeats. Nothing is written; keep the dataset and audio outside
-//! this repository.
+//! and downbeats. Nothing is written; keep the dataset, audio and any output
+//! naming local files outside this repository.
 //!
 //! For a visual check, the `render_waveforms` example draws each track's
 //! waveforms with its phrases, as the app does, and writes an HTML gallery:
@@ -212,7 +212,15 @@ fn f1(hit: usize, truth: usize, found: usize) -> (f64, f64, f64) {
 }
 
 fn cuts(b: &Bars) -> Vec<f64> {
-    b.iter().skip(1).map(|p| p.0).collect()
+    let mut out = Vec::new();
+    let mut last = b.first().map(|p| p.0);
+    for &(bar, _) in b.iter().skip(1) {
+        if last != Some(bar) {
+            out.push(bar);
+            last = Some(bar);
+        }
+    }
+    out
 }
 
 /// A cut's bar as [`show`] prints it: 1-based, rounded.
@@ -552,7 +560,6 @@ fn raveform_family(name: &str) -> Family {
 
 /// The Raveform metadata needed for a reference: its local track ID, its
 /// structure beats key, tempo and section starts in seconds.
-#[derive(Clone)]
 struct RaveformTrack {
     id: String,
     key: String,
@@ -619,7 +626,7 @@ fn parse_raveform_beats(text: &str) -> Vec<RaveformBeat> {
 }
 
 /// A beat grid through Raveform's annotated downbeats, one marker a bar.
-fn raveform_grid(beats: &[RaveformBeat], average_bpm: f64) -> Option<(BeatGrid, f64)> {
+fn raveform_grid(beats: &[RaveformBeat], average_bpm: f64) -> Option<BeatGrid> {
     let meter = beats
         .iter()
         .map(|b| b.downbeat)
@@ -663,28 +670,26 @@ fn raveform_grid(beats: &[RaveformBeat], average_bpm: f64) -> Option<(BeatGrid, 
     if grid.is_empty() {
         None
     } else {
-        Some((grid.with_beats_per_bar(meter), meter))
+        Some(grid.with_beats_per_bar(meter))
     }
 }
 
-/// Raveform's annotated grid and section starts as bars from its first
-/// downbeat (bar 1), clamped for pickups before it.
-fn raveform_reference(track: &RaveformTrack, beats_text: &str) -> Option<(BeatGrid, Bars)> {
-    let beats = parse_raveform_beats(beats_text);
-    let (grid, meter) = raveform_grid(&beats, track.average_bpm)?;
-    let mut bars: Bars = track
-        .sections
+/// Raveform's section starts as bars on `track`'s grid, clamped for pickups
+/// before its first downbeat.
+fn raveform_bars(track: &Track, sections: &[(String, f64)]) -> Bars {
+    let meter = track.beats_per_bar();
+    let mut bars: Bars = sections
         .iter()
         .filter(|(name, _)| name != "end" && name != "start")
         .map(|(name, start)| {
             (
-                (grid.beat_at(*start) / meter).max(0.0),
+                (track.beat_at(*start) / meter).max(0.0),
                 raveform_family(name),
             )
         })
         .collect();
     bars.sort_by(|a, b| a.0.total_cmp(&b.0));
-    Some((grid, bars))
+    bars
 }
 
 fn audio_for_id(files: &[PathBuf], id: &str) -> Option<PathBuf> {
@@ -744,7 +749,7 @@ fn from_raveform(raveform: &Path, dir: &Path, limit: usize, both_grids: bool) ->
                 continue;
             }
         };
-        let Some((grid, truth)) = raveform_reference(&rf, &beats) else {
+        let Some(grid) = raveform_grid(&parse_raveform_beats(&beats), rf.average_bpm) else {
             eprintln!("skipped {}: no usable Raveform beats", path.display());
             continue;
         };
@@ -759,12 +764,15 @@ fn from_raveform(raveform: &Path, dir: &Path, limit: usize, both_grids: bool) ->
             base.set_grid(grid);
         }
         match analysed(&base, &path, both_grids) {
-            Ok((track, grids)) => out.push(Case {
-                name: stem,
-                track,
-                truth: Some(truth),
-                grids,
-            }),
+            Ok((track, grids)) => {
+                let truth = raveform_bars(&track, &rf.sections);
+                out.push(Case {
+                    name: stem,
+                    track,
+                    truth: Some(truth),
+                    grids,
+                });
+            }
             Err(e) => eprintln!("skipped {}: {e}", path.display()),
         }
     }
@@ -877,7 +885,7 @@ fn main() {
                 "       phrase-bench --dir DIR [--limit N] [--tracks] [--both-grids] [--sweep]"
             );
             eprintln!(
-                "       phrase-bench --raveform RAFEVORM --dir DIR [--limit N] [--tracks] [--both-grids]"
+                "       phrase-bench --raveform RAVEFORM --dir DIR [--limit N] [--tracks] [--both-grids]"
             );
             std::process::exit(2);
         }
@@ -1272,8 +1280,12 @@ mod tests {
 1,1,intro\n1.5,2,intro\n2,3,intro\n2.5,4,intro\n\
 3,1,drop\n3.5,2,drop\n4,3,drop\n4.5,4,drop\n\
 5,1,outro\n";
-        let (grid, bars) = raveform_reference(&tracks[0], beats).expect("reference");
+        let grid =
+            raveform_grid(&parse_raveform_beats(beats), tracks[0].average_bpm).expect("grid");
         assert_eq!(grid.beats_per_bar(), 4.0);
+        let mut track = empty_track("test", PathBuf::new());
+        track.set_grid(grid);
+        let bars = raveform_bars(&track, &tracks[0].sections);
         assert_eq!(
             bars,
             vec![
@@ -1284,6 +1296,7 @@ mod tests {
                 (2.0, Family::Outro),
             ]
         );
+        assert_eq!(cuts(&bars), vec![1.0, 1.5, 2.0]);
     }
 
     #[test]
