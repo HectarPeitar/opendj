@@ -25,13 +25,15 @@
 //!   rekordbox's Chorus, Build as Up, Breakdown as Down or Bridge).
 //!
 //! Interior cuts (all but the first phrase) are also reported on the 4-bar
-//! and 8-bar phrase-period lines, counted on the printed 1-based bars. Bars
-//! use the grid's inferred beats per bar (reported in the track summary)
-//! and count from the track's first whole bar, the bar the waveform and the
-//! phrase counter call bar 1; a grid whose first beat sits before or after
-//! the track does not shift them. `--both-grids` analyses each track on the
-//! standard analysis grid and on the Beat This! grid and reports how many
-//! cuts agree within one bar of the standard grid.
+//! and 8-bar phrase-period lines, counted on the printed 1-based bars, and
+//! on the detector's own phrase grid and phase (`on phase`, the measured
+//! period or 4-bar fallback). Bars use the grid's inferred beats per bar
+//! (reported in the track summary) and count from the track's first whole
+//! bar, the bar the waveform and the phrase counter call bar 1; a grid
+//! whose first beat sits before or after the track does not shift them.
+//! `--both-grids` analyses each track on the standard analysis grid and on
+//! the Beat This! grid and reports how many cuts agree within one bar of the
+//! standard grid.
 //!
 //! `--phase N` pins the detector's phrase phase (a cut's bar index within
 //! the measured phrase period) instead of estimating it from the music.
@@ -205,6 +207,7 @@ struct Score {
     hit4: usize,
     on4: usize,
     on8: usize,
+    on_phase: usize,
     /// The same, with neighbours of one family merged on both sides.
     sec_truth: usize,
     sec_found: usize,
@@ -254,6 +257,16 @@ fn grid_counts(b: &Bars) -> (usize, usize, usize) {
     (on(4), on(8), cs.len())
 }
 
+/// Interior cuts on the detector's phrase grid and phase.
+fn on_phase_count(b: &Bars, (grid, phase): (usize, usize)) -> usize {
+    let grid = grid.max(1) as i64;
+    let phase = phase as i64 % grid;
+    cuts(b)
+        .iter()
+        .filter(|&&bar| (printed_bar(bar) - 1).rem_euclid(grid) == phase)
+        .count()
+}
+
 fn percent(part: usize, whole: usize) -> f64 {
     if whole == 0 {
         0.0
@@ -266,11 +279,12 @@ fn share_cell(part: usize, whole: usize) -> String {
     format!("{part}/{whole} ({:.0}%)", percent(part, whole))
 }
 
-fn grid_share_text((on4, on8, n): (usize, usize, usize)) -> String {
+fn grid_share_text((on4, on8, n): (usize, usize, usize), on_phase: usize) -> String {
     format!(
-        "on 4-bar {} on 8-bar {}",
+        "on 4-bar {} on 8-bar {} on phase {}",
         share_cell(on4, n),
-        share_cell(on8, n)
+        share_cell(on8, n),
+        share_cell(on_phase, n)
     )
 }
 
@@ -828,7 +842,14 @@ fn to_track_bars(bars: &Bars, first: f64) -> Bars {
 }
 
 impl Score {
-    fn add(&mut self, t: &Track, first: f64, truth: &Bars, ours: &Bars) {
+    fn add(
+        &mut self,
+        t: &Track,
+        first: f64,
+        truth: &Bars,
+        ours: &Bars,
+        grid_phase: (usize, usize),
+    ) {
         let (tc, oc) = (cuts(truth), cuts(ours));
         self.truth += tc.len();
         self.found += oc.len();
@@ -838,6 +859,7 @@ impl Score {
         let (on4, on8, _) = grid_counts(ours);
         self.on4 += on4;
         self.on8 += on8;
+        self.on_phase += on_phase_count(ours, grid_phase);
         let (truth_merged, ours_merged) = (merged(truth), merged(ours));
         let (ts, os) = (cuts(&truth_merged), cuts(&ours_merged));
         self.sec_truth += ts.len();
@@ -861,7 +883,7 @@ impl Score {
     fn row(&mut self, name: &str) -> String {
         let (p, r, _) = f1(self.hit1, self.truth, self.found);
         format!(
-            "{:<20} {:>5.0}% {:>5.0}% {:>5.0}% {:>5.0}% {:>5.0}% {:>8.0}% {:>6.0}% {:>6.0}% {:>6.0}% {:>7.1} {:>7.1}",
+            "{:<20} {:>5.0}% {:>5.0}% {:>5.0}% {:>5.0}% {:>5.0}% {:>8.0}% {:>6.0}% {:>6.0}% {:>6.0}% {:>7.0}% {:>7.1} {:>7.1}",
             name,
             100.0 * self.f(self.hit0),
             100.0 * p,
@@ -872,6 +894,7 @@ impl Score {
             100.0 * self.agree_bars / self.bars.max(1.0),
             percent(self.on4, self.found),
             percent(self.on8, self.found),
+            percent(self.on_phase, self.found),
             median(&mut self.intro_err),
             median(&mut self.outro_err),
         )
@@ -879,7 +902,7 @@ impl Score {
 }
 
 const HEADER: &str =
-    "method               F1@0   P@1    R@1   F1@1   F1@4  sect.F1@1  labels   on4%   on8%  intro±  outro±";
+    "method               F1@0   P@1    R@1   F1@1   F1@4  sect.F1@1  labels   on4%   on8% onPhase%  intro±  outro±";
 
 /// Neighbours of the same family as one section.
 fn merged(b: &Bars) -> Bars {
@@ -906,7 +929,7 @@ fn main() {
                 "       phrase-bench --dir DIR [--limit N] [--tracks] [--both-grids] [--phase N] [--sweep]"
             );
             eprintln!(
-                "       phrase-bench --raveform RAVEFORM --dir DIR [--limit N] [--tracks] [--both-grids]"
+                "       phrase-bench --raveform RAVEFORM --dir DIR [--limit N] [--tracks] [--both-grids] [--phase N]"
             );
             std::process::exit(2);
         }
@@ -921,18 +944,33 @@ fn main() {
         .iter()
         .map(|c| phrases::bar_features(&c.track))
         .collect();
+    let grids: Vec<_> = feats
+        .iter()
+        .map(|f| {
+            f.as_ref().map(|f| {
+                phrases::phrase_grid(
+                    f,
+                    &Params {
+                        phase: o.phase,
+                        ..Params::default()
+                    },
+                )
+            })
+        })
+        .collect();
     let mut scores: Vec<Score> = methods.iter().map(|_| Score::default()).collect();
-    let mut grid_totals = vec![(0usize, 0usize, 0usize); methods.len()];
+    let mut grid_totals = vec![(0usize, 0usize, 0usize, 0usize); methods.len()];
     let mut counted = 0usize;
     let mut cross = (0usize, 0usize, 0usize, 0usize);
     if o.csv {
-        println!("track,method,truth_cuts,found_cuts,hit_0,hit_1bar,hit_4bar,label_agree,intro_err,outro_err,on_4bar,on_8bar");
+        println!("track,method,truth_cuts,found_cuts,hit_0,hit_1bar,hit_4bar,label_agree,intro_err,outro_err,on_4bar,on_8bar,on_phase");
     }
-    for (c, f) in cases.iter().zip(&feats) {
-        let Some(f) = f else {
+    for ((c, f), grid_phase) in cases.iter().zip(&feats).zip(&grids) {
+        let (Some(f), Some(grid_phase)) = (f, grid_phase) else {
             eprintln!("no bars for {}", c.name);
             continue;
         };
+        let grid_phase = *grid_phase;
         counted += 1;
         // The grid's bar 1 can sit before or after the track's first bar;
         // move the reference and the cuts to the bars the detector indexes.
@@ -962,6 +1000,7 @@ fn main() {
                 "  phrase period: {}",
                 period_line(&phrases::period_estimate(f))
             );
+            println!("  phrase grid: {}-bar phase {}", grid_phase.0, grid_phase.1);
             if let Some(t) = &truth {
                 println!("  {:<18} {}", "reference", show(t));
             }
@@ -969,24 +1008,26 @@ fn main() {
         for (i, ((name, m), score)) in methods.iter().zip(scores.iter_mut()).enumerate() {
             let ours = to_bars(&c.track, first, &m(f));
             let counts = grid_counts(&ours);
+            let on_phase = on_phase_count(&ours, grid_phase);
             grid_totals[i].0 += counts.0;
             grid_totals[i].1 += counts.1;
             grid_totals[i].2 += counts.2;
+            grid_totals[i].3 += on_phase;
             if o.tracks || c.truth.is_none() {
                 println!(
                     "  {:<18} {}  | {}",
                     name,
                     show(&ours),
-                    grid_share_text(counts)
+                    grid_share_text(counts, on_phase)
                 );
             }
             if let Some(truth) = &truth {
                 if o.csv {
                     let mut one = Score::default();
-                    one.add(&c.track, first, truth, &ours);
+                    one.add(&c.track, first, truth, &ours, grid_phase);
                     let fmt = |v: &[f64]| v.first().map_or(String::new(), |v| format!("{v:.1}"));
                     println!(
-                        "\"{}\",{},{},{},{},{},{},{:.2},{},{},{:.2},{:.2}",
+                        "\"{}\",{},{},{},{},{},{},{:.2},{},{},{:.2},{:.2},{:.2}",
                         c.name.replace('"', "'"),
                         name,
                         one.truth,
@@ -998,10 +1039,11 @@ fn main() {
                         fmt(&one.intro_err),
                         fmt(&one.outro_err),
                         one.on4 as f64 / one.found.max(1) as f64,
-                        one.on8 as f64 / one.found.max(1) as f64
+                        one.on8 as f64 / one.found.max(1) as f64,
+                        one.on_phase as f64 / one.found.max(1) as f64
                     );
                 }
-                score.add(&c.track, first, truth, &ours);
+                score.add(&c.track, first, truth, &ours, grid_phase);
             }
         }
         if let Some((dsp, beat)) = &c.grids {
@@ -1027,13 +1069,17 @@ fn main() {
     if scored == 0 {
         if counted > 0 {
             println!("\ngrid alignment, interior cuts:");
-            println!("{:<20} {:>18} {:>18}", "method", "on 4-bar", "on 8-bar");
-            for ((name, _), &(on4, on8, n)) in methods.iter().zip(&grid_totals) {
+            println!(
+                "{:<20} {:>18} {:>18} {:>18}",
+                "method", "on 4-bar", "on 8-bar", "on phase"
+            );
+            for ((name, _), &(on4, on8, n, on_phase)) in methods.iter().zip(&grid_totals) {
                 println!(
-                    "{:<20} {:>18} {:>18}",
+                    "{:<20} {:>18} {:>18} {:>18}",
                     name,
                     share_cell(on4, n),
-                    share_cell(on8, n)
+                    share_cell(on8, n),
+                    share_cell(on_phase, n)
                 );
             }
         }
@@ -1069,14 +1115,21 @@ fn main() {
                                 ..Params::default()
                             };
                             let mut s = Score::default();
-                            for (c, f) in cases.iter().zip(&feats) {
-                                if let (Some(f), Some(truth)) = (f, &c.truth) {
+                            for ((c, f), grid_phase) in cases.iter().zip(&feats).zip(&grids) {
+                                if let (Some(f), Some(truth), Some(grid_phase)) =
+                                    (f, &c.truth, grid_phase)
+                                {
                                     let first = first_bar(&c.track, f);
+                                    let grid_phase = (
+                                        grid_phase.0,
+                                        phase.map_or(grid_phase.1, |p| p % grid_phase.0),
+                                    );
                                     s.add(
                                         &c.track,
                                         first,
                                         &to_track_bars(truth, first),
                                         &to_bars(&c.track, first, &phrases::detect_bars(f, &p)),
+                                        grid_phase,
                                     );
                                 }
                             }
@@ -1200,6 +1253,20 @@ mod tests {
         // Counted on the rounded printed bar, as `show` prints it.
         let bars: Bars = vec![(0.0, Family::Intro), (3.6, Family::Chorus)];
         assert_eq!(grid_counts(&bars), (1, 0, 1));
+    }
+
+    #[test]
+    fn phase_alignment_uses_the_detector_grid_and_phase() {
+        let bars: Bars = vec![
+            (0.0, Family::Intro),
+            (1.0, Family::Chorus),
+            (9.0, Family::Down),
+            (12.0, Family::Outro),
+        ];
+        assert_eq!(on_phase_count(&bars, (8, 1)), 2);
+        assert_eq!(on_phase_count(&bars, (8, 4)), 1);
+        assert_eq!(on_phase_count(&bars, (4, 1)), 2);
+        assert_eq!(on_phase_count(&bars, (4, 0)), 1);
     }
 
     #[test]

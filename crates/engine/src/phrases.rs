@@ -334,14 +334,36 @@ pub fn detect_bars(f: &BarFeatures, params: &Params) -> Vec<Phrase> {
         .as_deref()
         .map_or_else(|| vec![0.0; f.levels.len()], novelty);
     let boundary = boundary_evidence(f, &novelty);
+    let (period, _, phase) = resolved_grid(f, &novelty, params);
+    let cuts = segment(&f.levels, &boundary, phase, period, params);
+    from_cuts_with_period(f, &cuts, params.snap, period, params.phase.is_none())
+}
+
+/// The bar grid the detector fits cuts on and the phase within it: the
+/// measured phrase period in bars, or the 4-bar fallback, and the bar
+/// index cuts fall on (estimated from the music unless `params.phase` pins
+/// it).
+pub fn phrase_grid(f: &BarFeatures, params: &Params) -> (usize, usize) {
+    let novelty = f
+        .chroma
+        .as_deref()
+        .map_or_else(|| vec![0.0; f.levels.len()], novelty);
+    let (_, grid, phase) = resolved_grid(f, &novelty, params);
+    (grid, phase)
+}
+
+fn resolved_grid(
+    f: &BarFeatures,
+    harmony: &[f32],
+    params: &Params,
+) -> (Option<usize>, usize, usize) {
     let period = params.period.map(|p| p.max(1)).or_else(|| phrase_period(f));
     let grid = period.unwrap_or(FALLBACK_GRID);
     let phase = params.phase.map_or_else(
-        || estimate_phase(&f.levels, &f.kicks, &novelty, grid),
+        || estimate_phase(&f.levels, &f.kicks, harmony, grid),
         |p| p % grid,
     );
-    let cuts = segment(&f.levels, &boundary, phase, period, params);
-    from_cuts_with_period(f, &cuts, params.snap, period, params.phase.is_none())
+    (period, grid, phase)
 }
 
 /// How much the weighted band levels change from the bar before; 0 at bar 0.
@@ -1775,6 +1797,35 @@ mod tests {
             assert_eq!(cuts, [0, 6, 22, 30, 46], "snap {snap}");
             assert!(cuts.iter().skip(1).all(|b| b % 8 == 6), "{cuts:?}");
         }
+    }
+
+    #[test]
+    fn phrase_grid_exposes_measured_period_or_fallback_and_pinned_phase() {
+        let mut levels = Vec::new();
+        for k in 0..7 {
+            let lv = if k % 2 == 0 {
+                [0.2, 0.3, 0.3]
+            } else {
+                [1.0, 1.0, 1.0]
+            };
+            levels.extend(vec![lv; 8]);
+        }
+        let f = features(levels, vec![0.0; 56]);
+        assert_eq!(phrase_period(&f), Some(8));
+        assert_eq!(phrase_grid(&f, &Params::default()), (8, 0));
+        assert_eq!(
+            phrase_grid(
+                &f,
+                &Params {
+                    phase: Some(10),
+                    ..Params::default()
+                }
+            ),
+            (8, 2)
+        );
+        let quiet = features(vec![[0.8, 0.8, 0.8]; 48], vec![0.0; 48]);
+        assert_eq!(phrase_period(&quiet), None);
+        assert_eq!(phrase_grid(&quiet, &Params::default()), (FALLBACK_GRID, 0));
     }
 
     #[test]
