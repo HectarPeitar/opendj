@@ -9036,6 +9036,7 @@ dependencies = [
  "opendj-library",
  "opendj-waveform",
  "pollster",
+ "serde_json",
  "wgpu 30.0.1",
 ]
 
