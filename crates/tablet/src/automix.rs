@@ -1,7 +1,7 @@
 //! Tablet Automix: settings, translated status and Slint properties around
 //! the UI-free state machine in `opendj_app_core::automix`.
 
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::sync::Arc;
 
 use opendj_app_core::automix::{self as core, AutomixSettings, Note, Status, WaitHow};
@@ -9,18 +9,15 @@ use opendj_control::ControlRegistry;
 use opendj_engine::{Track, NUM_DECKS};
 use opendj_i18n::tr;
 
-// Kept as the module's public names for callers across the tablet crate.
-#[allow(unused_imports)]
-pub use opendj_app_core::automix::{
-    Host, Length, Press, Style, LENGTHS, LENGTH_NAMES, PHRASES, STYLES, STYLE_NAMES,
-};
+// Re-exported for callers across the tablet crate.
+pub use opendj_app_core::automix::{Host, PHRASES};
 
 use crate::automix_phrases::Start;
 use crate::AppWindow;
 
 /// Tablet Automix wrapper: settings-backed setters (`set_length`, `set_style`,
-/// `set_repeat`) save through the tablet settings store; other methods pass
-/// through to the core state machine.
+/// `set_repeat`) save through the tablet settings store. Read methods pass
+/// through via `Deref`; mutating methods are forwarded explicitly.
 pub struct AutoMix(core::AutoMix);
 
 impl Deref for AutoMix {
@@ -28,12 +25,6 @@ impl Deref for AutoMix {
 
     fn deref(&self) -> &Self::Target {
         &self.0
-    }
-}
-
-impl DerefMut for AutoMix {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }
 
@@ -45,6 +36,22 @@ impl AutoMix {
             repeat: crate::settings::automix_repeat(),
         };
         Self(core::AutoMix::new(reg, settings))
+    }
+
+    pub fn toggle(&mut self) {
+        self.0.toggle();
+    }
+
+    pub fn mix_now(&mut self) {
+        self.0.mix_now();
+    }
+
+    pub fn skip(&mut self) {
+        self.0.skip();
+    }
+
+    pub fn tick(&mut self, host: &mut dyn Host, tracks: &[Option<Arc<Track>>; NUM_DECKS], dt: f64) {
+        self.0.tick(host, tracks, dt);
     }
 
     /// Picks the panel's mix length and saves it when accepted.

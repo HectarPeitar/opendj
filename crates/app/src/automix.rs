@@ -1,7 +1,8 @@
 //! Desktop Automix: settings, translated status and Slint properties around
 //! the UI-free state machine in `opendj_app_core::automix`.
 
-use std::ops::{Deref, DerefMut};
+use std::collections::HashMap;
+use std::ops::Deref;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
@@ -10,10 +11,9 @@ use opendj_control::ControlRegistry;
 use opendj_engine::{Track, NUM_DECKS};
 use opendj_i18n::tr;
 
-// Kept as the module's public names for callers across the app.
-#[allow(unused_imports)]
+// Re-exported for callers across the app.
 pub use opendj_app_core::automix::{
-    Host, Length, Press, Style, LENGTHS, LENGTH_NAMES, PHRASES, STYLES, STYLE_NAMES,
+    Host, Press, LENGTHS, LENGTH_NAMES, PHRASES, STYLES, STYLE_NAMES,
 };
 
 use crate::automix_phrases::Start;
@@ -28,8 +28,8 @@ pub fn mixing_shown() -> bool {
 }
 
 /// Desktop Automix wrapper: settings-backed setters (`set_length`, `set_style`,
-/// `set_repeat`) save through the desktop settings store; other methods pass
-/// through to the core state machine.
+/// `set_repeat`) save through the desktop settings store. Read methods pass
+/// through via `Deref`; mutating methods are forwarded explicitly.
 pub struct AutoMix(core::AutoMix);
 
 impl Deref for AutoMix {
@@ -37,12 +37,6 @@ impl Deref for AutoMix {
 
     fn deref(&self) -> &Self::Target {
         &self.0
-    }
-}
-
-impl DerefMut for AutoMix {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        &mut self.0
     }
 }
 
@@ -54,6 +48,38 @@ impl AutoMix {
             repeat: crate::settings::automix_repeat(),
         };
         Self(core::AutoMix::new(reg, settings))
+    }
+
+    pub fn toggle(&mut self) {
+        self.0.toggle();
+    }
+
+    pub fn set_enabled(&mut self, on: bool) {
+        self.0.set_enabled(on);
+    }
+
+    pub fn play_album(&mut self) {
+        self.0.play_album();
+    }
+
+    pub fn set_overrides(&mut self, overrides: HashMap<usize, (Option<usize>, Option<usize>)>) {
+        self.0.set_overrides(overrides);
+    }
+
+    pub fn mix_now(&mut self) {
+        self.0.mix_now();
+    }
+
+    pub fn cut_now(&mut self) {
+        self.0.cut_now();
+    }
+
+    pub fn skip(&mut self) {
+        self.0.skip();
+    }
+
+    pub fn tick(&mut self, host: &mut dyn Host, tracks: &[Option<Arc<Track>>; NUM_DECKS], dt: f64) {
+        self.0.tick(host, tracks, dt);
     }
 
     /// Picks the panel's mix length and saves it when accepted.
