@@ -509,6 +509,16 @@ mod tests {
         }
     }
 
+    /// Counts every string in a saved set that is a path under `base`.
+    fn path_values(value: &Value, base: &Path) -> usize {
+        match value {
+            Value::String(s) => usize::from(Path::new(s).starts_with(base)),
+            Value::Array(items) => items.iter().map(|v| path_values(v, base)).sum(),
+            Value::Object(map) => map.values().map(|v| path_values(v, base)).sum(),
+            _ => 0,
+        }
+    }
+
     /// A set that names files every way a set can.
     fn full_set(file: &dyn Fn(&str) -> PathBuf) -> SetFile {
         let mut a = Track::new("Audio", Sound::Audio, vec![Some(audio(&file("slot.wav")))]);
@@ -543,7 +553,8 @@ mod tests {
 
     #[test]
     fn every_way_a_set_names_a_file_is_found() {
-        let set = full_set(&|name| PathBuf::from("/samples").join(name));
+        let base = PathBuf::from("/samples");
+        let set = full_set(&|name| base.join(name));
         let found = files(&set).unwrap();
         for name in [
             "slot.wav",
@@ -552,17 +563,13 @@ mod tests {
             "frozen-source.wav",
             "pad.wav",
         ] {
-            assert!(
-                found.contains(&PathBuf::from("/samples").join(name)),
-                "{name} missed"
-            );
+            assert!(found.contains(&base.join(name)), "{name} missed");
         }
         // The devices that name files (Simpler, the amp, the cabinet, …).
         assert!(found.len() > 5, "no device's file found: {found:?}");
         // And nothing else in the saved set looks like a file that wasn't
         // found: a device saving a file under another key would show here.
-        let text = serde_json::to_string(&set).unwrap();
-        let mentions = text.matches("/samples/").count();
+        let mentions = path_values(&serde_json::to_value(&set).unwrap(), &base);
         assert_eq!(mentions, found.len(), "a file is named under another key");
     }
 
