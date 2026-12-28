@@ -844,7 +844,7 @@ impl Browser {
                         return (0, skipped + valid.len(), None);
                     }
                 };
-                let failed = match db.apply_batch(batch) {
+                let failed: HashSet<PathBuf> = match db.apply_batch(batch) {
                     Ok(r) => r.failed.into_iter().map(|(p, _)| p).collect(),
                     Err(e) => {
                         eprintln!("can't rename the files: {e}");
