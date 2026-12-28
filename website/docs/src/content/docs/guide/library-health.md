@@ -124,10 +124,16 @@ Each rule can be turned off in Settings › Library › Health, under
 Clean-up. Titles that start with a number, such as `99 Luftballons`, stay
 as they are.
 
-Clean-up changes tags only and never renames files, so a filename with an
-external ID or suffix keeps it. Filenames change only when **Rename files**
-is on in Settings › Library › Stages and a track moves to In Prep, which
-names it from the artist, title and remix tags (`Artist - Title (Remix).ext`).
+**Rename files** under Settings › Library › Health › Clean-up is off by
+default. When it is on, **Apply** also renames each file to
+`Artist - Title (Remix).ext` from the cleaned tags, and the review table
+previews each filename change. Collisions, cloud-only files and tracks
+without an artist and title are skipped, and the library's paths follow
+the files. Because the new name comes from the tags, an external ID or
+suffix in the old filename is dropped when this is on; leave it off to
+keep such filenames. It is separate from **Rename files** under
+Settings › Library › Stages, which only renames when a track moves from
+Inbox to In Prep.
 
 ## Tags
 
