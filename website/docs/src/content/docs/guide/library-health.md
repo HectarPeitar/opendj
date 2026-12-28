@@ -114,7 +114,7 @@ or the track menu takes the whole batch back.
 |---|---|
 | Track numbers | `03 - Road` becomes `Road`; `Lane 8 - Fingerprint` by Lane 8 becomes `Fingerprint` |
 | Web sites | `Glue www.free-mp3.com` becomes `Glue` |
-| Video words | `Awake (Official Video) [HD]` becomes `Awake`; `Track [Monstercat Lyric Video]`, trailing `Free Download`, `- LYRICS!` and pipe-separated download-site text go; download-site categories such as `People & Blogs` are cleared from Genre |
+| Download-site junk | `Awake (Official Video) [HD]` becomes `Awake`; `Track [Monstercat Lyric Video]`, trailing `Free Download`, `- LYRICS!` and pipe-separated download-site text go; download-site categories such as `People & Blogs` are cleared from Genre |
 | Underscores and spaces | `bicep_glue` becomes `bicep glue`; an all-caps stylised name such as `NAME_WITH_UNDERSCORE` stays |
 | Remix to its field | `Bodhi Mandala (Drumspyder Remix)` puts `Drumspyder Remix` in Remix |
 | Featured artists | `Road (feat. Arctic Lake)` by Lane 8 becomes `Road` by `Lane 8 feat. Arctic Lake`; an artist prefix matching the artist tag works with this and remix extraction |
@@ -124,10 +124,10 @@ Each rule can be turned off in Settings › Library › Health, under
 Clean-up. Titles that start with a number, such as `99 Luftballons`, stay
 as they are.
 
-Clean-up changes tags only and never renames files. Filenames change
-only when **Rename files** is on in Settings › Library › Stages and a
-track moves to In Prep; a file whose name carries an external ID or
-suffix that clean-up does not touch keeps it.
+Clean-up changes tags only and never renames files, so a filename with an
+external ID or suffix keeps it. Filenames change only when **Rename files**
+is on in Settings › Library › Stages and a track moves to In Prep, which
+names it from the artist, title and remix tags (`Artist - Title (Remix).ext`).
 
 ## Tags
 

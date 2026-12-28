@@ -1,7 +1,7 @@
-//! Clean-up: rules that tidy the names in a track's tags (track numbers,
-//! web sites, "(Official Video)", underscores, a remix or a featured
-//! artist in the title), and a log of every change made to tags in a
-//! batch, so the batch can be taken back.
+//! Clean-up: rules that tidy a track's tags (track numbers, web sites,
+//! video/download-site junk, underscores, a remix or a featured artist in
+//! the title, download-site categories), and a log of every change made to
+//! tags in a batch, so the batch can be taken back.
 //!
 //! The rules only suggest: the DJ looks at each change before it is
 //! written to the library and the file.
@@ -87,7 +87,7 @@ impl Rules {
         ),
         (
             "cleanup_junk",
-            "Video words",
+            "Download-site junk",
             "\"(Official Video)\", \"[HD]\", \"(Free Download)\", download-site text and categories go.",
             true,
         ),
@@ -248,7 +248,7 @@ pub struct Change {
     pub new: String,
 }
 
-/// What the rules would change in `t`'s names; nothing when they're clean.
+/// What the rules would change in `t`'s tags; nothing when they're clean.
 pub fn changes(t: &Track, rules: &Rules) -> Vec<Change> {
     let mut artist = tidy(&t.artist, rules);
     let mut title = tidy(&t.title, rules);
@@ -256,7 +256,7 @@ pub fn changes(t: &Track, rules: &Rules) -> Vec<Change> {
     let mut album = tidy(&t.album, rules);
     if rules.numbers {
         title = without_number(&title);
-        if let Some((new_artist, rest)) = take_artist_prefix(&title, &artist, rules.feat) {
+        if let Some((new_artist, rest)) = take_artist_prefix(&title, &artist, rules) {
             artist = new_artist;
             title = rest;
         }
@@ -264,13 +264,7 @@ pub fn changes(t: &Track, rules: &Rules) -> Vec<Change> {
     if rules.feat {
         if let Some((rest, guest)) = split_feat(&title) {
             title = rest;
-            if !artist.to_lowercase().contains(&guest.to_lowercase()) {
-                artist = if artist.is_empty() {
-                    guest
-                } else {
-                    format!("{artist} feat. {guest}")
-                };
-            }
+            artist = with_guest(&artist, &guest);
         }
     }
     if rules.remix {
@@ -288,7 +282,7 @@ pub fn changes(t: &Track, rules: &Rules) -> Vec<Change> {
             *s = title_case(s);
         }
     }
-    let genre = if rules.junk && is_download_genre(&t.genre) {
+    let genre = if rules.junk && is_download_genre(&tidy(&t.genre, rules)) {
         String::new()
     } else {
         t.genre.clone()
@@ -371,6 +365,20 @@ fn is_download_genre(genre: &str) -> bool {
     DOWNLOAD_GENRES.contains(&g.as_str())
 }
 
+/// `artist` with `guest` added as a featured artist, once.
+fn with_guest(artist: &str, guest: &str) -> String {
+    if artist.to_lowercase().contains(&guest.to_lowercase()) {
+        artist.to_string()
+    } else if artist.is_empty() {
+        guest.to_string()
+    } else {
+        format!("{artist} feat. {guest}")
+    }
+}
+
+/// The separator between an artist prefix and the title.
+const ARTIST_SEPS: [&str; 2] = [" - ", " – "];
+
 /// Endings that make a word a web site.
 const SITES: [&str; 18] = [
     "com", "net", "org", "ru", "info", "biz", "me", "io", "co", "fm", "to", "cc", "xyz", "pl",
@@ -382,7 +390,8 @@ fn tidy(s: &str, rules: &Rules) -> String {
     let mut s = s.to_string();
     // An all-caps name with underscores (NAME_WITH_UNDERSCORE) is stylised,
     // not words joined by underscores.
-    if rules.underscores && !(s.contains('_') && !s.chars().any(char::is_lowercase)) {
+    let stylised = s.contains('_') && !s.chars().any(char::is_lowercase);
+    if rules.underscores && !stylised {
         s = s.replace('_', " ");
     }
     if rules.sites {
@@ -415,8 +424,9 @@ fn tidy(s: &str, rules: &Rules) -> String {
     s
 }
 
-/// Whether a bracket's words are video/download-site junk, even with extra words
-/// around them (`(Official 4K Video)`, `[Monstercat Lyric Video]`).
+/// Whether a bracket's words are video/download-site junk, even with extra
+/// words around them (`(Official 4K Video)`, `[Monstercat Lyric Video]`), or
+/// a channel/label tag ending in "music" (`[Zyzz music]`).
 fn junk_bracket(inner: &str) -> bool {
     let lower = inner.to_lowercase();
     let words: Vec<&str> = lower
@@ -454,7 +464,7 @@ fn without_trailing_junk(s: &str) -> String {
         let Some(rest) = strip_junk_suffix(&candidate) else {
             break;
         };
-        s = tail(rest.trim_end());
+        s = tail(rest);
         if s.is_empty() {
             break;
         }
@@ -560,11 +570,11 @@ fn without_number(title: &str) -> String {
 /// The title without an artist prefix that matches `artist`: "Lane 8 -
 /// Fingerprint" by Lane 8 is "Fingerprint". A prefix matching the artist
 /// plus a featured guest also gives the artist that guest.
-fn take_artist_prefix(title: &str, artist: &str, feat: bool) -> Option<(String, String)> {
+fn take_artist_prefix(title: &str, artist: &str, rules: &Rules) -> Option<(String, String)> {
     if artist.trim().is_empty() {
         return None;
     }
-    for sep in [" - ", " – "] {
+    for sep in ARTIST_SEPS {
         if let Some((front, rest)) = title.split_once(sep) {
             let (front, rest) = (front.trim(), rest.trim());
             if front.is_empty() || rest.is_empty() {
@@ -573,15 +583,10 @@ fn take_artist_prefix(title: &str, artist: &str, feat: bool) -> Option<(String, 
             if front.eq_ignore_ascii_case(artist.trim()) {
                 return Some((artist.to_string(), rest.to_string()));
             }
-            if feat {
+            if rules.feat {
                 if let Some((base, guest)) = split_feat(front) {
                     if base.trim().eq_ignore_ascii_case(artist.trim()) {
-                        let new_artist = if artist.to_lowercase().contains(&guest.to_lowercase()) {
-                            artist.to_string()
-                        } else {
-                            format!("{artist} feat. {guest}")
-                        };
-                        return Some((new_artist, rest.to_string()));
+                        return Some((with_guest(artist, &guest), rest.to_string()));
                     }
                 }
             }
@@ -604,7 +609,7 @@ fn split_feat(title: &str) -> Option<(String, String)> {
             // the artist prefix, not the title (e.g. "Artist feat. Guest -
             // Track" when the artist tag is a channel name).
             let search_from = if open.is_empty() {
-                first_separator_end(title)
+                first_separator_end(&lower)
             } else {
                 0
             };
@@ -615,15 +620,13 @@ fn split_feat(title: &str) -> Option<(String, String)> {
             let from = start + needle.len();
             let (guest, end) = if open.is_empty() {
                 // Up to a bracket or separator that follows, if any.
-                let end = [
-                    title[from..].find(['(', '[']),
-                    title[from..].find(" - "),
-                    title[from..].find(" – "),
-                ]
-                .into_iter()
-                .flatten()
-                .min()
-                .map_or(title.len(), |e| from + e);
+                let mut end = title[from..].find(['(', '[']).unwrap_or(title.len() - from);
+                for sep in ARTIST_SEPS {
+                    if let Some(i) = title[from..].find(sep) {
+                        end = end.min(i);
+                    }
+                }
+                let end = from + end;
                 (&title[from..end], end)
             } else {
                 let close = if open == "(" { ')' } else { ']' };
@@ -644,13 +647,12 @@ fn split_feat(title: &str) -> Option<(String, String)> {
 
 /// Where the title after an artist separator starts, or 0 without one.
 fn first_separator_end(title: &str) -> usize {
-    if let Some(i) = title.find(" - ") {
-        i + " - ".len()
-    } else if let Some(i) = title.find(" – ") {
-        i + " – ".len()
-    } else {
-        0
+    for sep in ARTIST_SEPS {
+        if let Some(i) = title.find(sep) {
+            return i + sep.len();
+        }
     }
+    0
 }
 
 /// Words that end a remix's name.
