@@ -616,15 +616,12 @@ impl Browser {
         let mut order = Vec::new();
         let mut edits: HashMap<usize, Vec<(Field, String)>> = HashMap::new();
         for p in &self.cleanup.review {
-            if !edits.contains_key(&p.index) {
+            let list = edits.entry(p.index).or_insert_with(|| {
                 order.push(p.index);
-                edits.insert(p.index, Vec::new());
-            }
+                Vec::new()
+            });
             if p.on {
-                edits
-                    .entry(p.index)
-                    .or_default()
-                    .push((p.change.field, p.change.new.clone()));
+                list.push((p.change.field, p.change.new.clone()));
             }
         }
         let pending: HashSet<usize> = self
